@@ -538,11 +538,7 @@ const compactLabel=t=>Array.from(t||'∅').length>8?Array.from(t).slice(0,5).joi
 function announce(t){
   $('shelfNotice').hidden=!t;$('shelfNotice').textContent=t;
 }
-function parsePack(data){
-  check(data?.format==='guanwen-collection-v1'&&Array.isArray(data.pages)&&data.pages.length===70,'请选择观文固定 70 页示例包。');
-  const maps=Object.fromEntries(carrierList.map(k=>[k,[]]));
-  for(const p of data.pages){
-    check(carrierList.includes(p.group)&&Number.isInteger(p.number)&&p.number>=1&&p.number<=10&&!maps[p.group][p.number-1]);
+function validateRecord(p){
     check(typeof p.jpeg==='string'&&p.jpeg.startsWith('/9j/')&&p.jpeg.length<=8500000&&/^[A-Za-z0-9+/]+=*$/.test(p.jpeg));
     check(Array.isArray(p.size)&&p.size.length===2&&p.size.every(x=>Number.isInteger(x)&&x>0&&x<=3000));
     for(const name of ['alone','parallel']){
@@ -551,6 +547,45 @@ function parsePack(data){
     }
     check(Array.isArray(p.alone.boxes)&&Array.isArray(p.alone.checks)&&p.alone.checks.length<=24);
     check(Array.from(p.alone.pred).length===Array.from(p.alone.draft).length);
+}
+const sampleFolder='examples-070b1ef207';
+const reviewed={"AncientBook":[1,2,3,6,7,8,9,10],"Calligraphy":[10],"Inscription":[4],"JianDu":[5],"Oracle":[],"Silk":[],"BronzeInscription":[]};
+function hostedCases(){
+  return Object.fromEntries(carrierList.map(group=>[group,Array.from({length:10},(_,i)=>({
+    group,number:i+1,reviewed:reviewed[group].includes(i+1)
+  }))]));
+}
+async function readCase(group,number){
+  const groupRows=shelf.records[group];
+  const row=groupRows[number-1];
+  if(row.jpeg)return row;
+  const path='./'+sampleFolder+'/'+group+'-'+pad(number)+'.json';
+  // A page has both readings. Keep it in memory when changing tabs.
+  if(!row.request){
+    row.request=(async()=>{
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),25000);
+      let record;
+      try{
+        const request=await fetch(path,{credentials:'omit',redirect:'error',signal:controller.signal});
+        check(request.ok);
+        record=await request.json();
+      }finally{clearTimeout(timer)}
+
+      check(record.group===group&&record.number===number);
+      validateRecord(record);
+      groupRows[number-1]=record;
+      return record;
+    })().finally(()=>{delete row.request});
+  }
+  return row.request;
+}
+function parsePack(data){
+  check(data?.format==='guanwen-collection-v1'&&Array.isArray(data.pages)&&data.pages.length===70,'请选择观文固定 70 页示例包。');
+  const maps=Object.fromEntries(carrierList.map(k=>[k,[]]));
+  for(const p of data.pages){
+    check(carrierList.includes(p.group)&&Number.isInteger(p.number)&&p.number>=1&&p.number<=10&&!maps[p.group][p.number-1]);
+    validateRecord(p);
     maps[p.group][p.number-1]=p;
   }
   return maps;
@@ -589,6 +624,7 @@ function archiveItems(r,view,kind){
 }
 function caseControls(){
   const active=book()?.archive;
+  document.body.classList.remove('opening');
   $('library').hidden=!active;
   $('caseSource').hidden=!shelf.records;
   $('caseSource').textContent=active?.kind==='cases'?'固定 70 页 ✓':'固定 70 页';
@@ -596,7 +632,7 @@ function caseControls(){
   $('packDownload').hidden=!localServer;
   $('browseFull').textContent=active?.kind==='full'?'全量资料 ✓':'全量资料';
   $('packOpen').hidden=!!shelf.records;
-  $('sample').textContent=active?'返回演示':'演示卷';
+  $('sample').textContent=active?'自拟演示':'演示卷';
   if(!active)return;
   const {kind,group,number}=active;
   const n=kind==='full'?shelf.counts[group]:10;
@@ -609,7 +645,7 @@ function caseControls(){
   $('numbers').hidden=kind!=='cases';
   if(kind==='cases'){
     for(const row of shelf.records[group]){
-      const has=!!row.alone.checks.length;
+      const has=row.reviewed??!!row.alone.checks.length;
       const b=btn(pad(row.number),()=>navigate(kind,group,row.number),(row.number===number?'selected ':'')+(has?'reviewed':''));
       b.title=types[group]+' '+pad(row.number)+(has?' · 有疑字复核':'');
       b.setAttribute('aria-label',b.title);
@@ -641,7 +677,8 @@ function source(kind){
 }
 function switchView(view){
   const c=book()?.archive;
-  if(c)navigate(c.kind,c.group,c.number,view);
+  if(!book()&&shelf.records)navigate('cases','AncientBook',2,view);
+  else if(c)navigate(c.kind,c.group,c.number,view);
   else location.hash=view;
 }
 async function localFile(path){
@@ -657,12 +694,14 @@ async function loadCase(kind,group,number,view){
     const fixed=kind==='cases';
     check(carrierList.includes(group)&&Number.isInteger(number)&&number>0);
     check(fixed?shelf.records&&number<=10:kind==='full'&&localServer&&number<=shelf.counts[group]);
-    const row=fixed?shelf.records[group][number-1]:null;
+    const waiting=fixed&&!shelf.records[group][number-1].jpeg;
     const root='data/'+group+'/'+number+'/';
     $('deskArea').setAttribute('aria-busy','true');
-    announce(fixed?'':'正在读取本机档案…');
+    announce(waiting?'正在打开'+types[group]+'第 '+pad(number)+' 页…':fixed?'':'正在读取本机档案…');
     let image,r;
     if(fixed){
+      const row=await readCase(group,number);
+      if(seq!==shelf.sequence)return;
       const bytes=Uint8Array.from(atob(row.jpeg),v=>v.charCodeAt(0));
       image=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
       check(image.width===row.size[0]&&image.height===row.size[1]);
@@ -695,8 +734,9 @@ async function loadCase(kind,group,number,view){
     }
   }catch(err){
     if(seq===shelf.sequence){
-      if(!book()){documents[mode]=demo();startPage()}
-      announce('这页暂时无法打开，请核对材料后重试。');
+      announce('未能加载这一页。');
+      $('shelfNotice').append(btn('重试',()=>loadCase(kind,group,number,view),'light'));
+      if(!book())$('shelfNotice').append(btn('查看自拟演示',()=>{announce('');location.hash='demo'}));
     }
   }finally{
     if(seq===shelf.sequence)$('deskArea').removeAttribute('aria-busy');
@@ -713,11 +753,16 @@ function leaveCase(){
 }
 function activate(){
   if(!shelf.ready)return;
+  if(!book()&&shelf.records&&location.hash!=='#demo'&&!location.hash.includes('/')){
+    history.replaceState(null,'','#'+currentMode()+'/cases/AncientBook/2');
+  }
   const match=location.hash.match(/^#(alone|parallel)\/(cases|full)\/([A-Za-z]+)\/(\d+)$/);
   if(match&&(match[2]==='cases'?shelf.records:localServer)){
     loadCase(match[2],match[3],Number(match[4]),match[1]);return;
   }
   if(book()?.archive)leaveCase();
+  else ++shelf.sequence;
+  $('deskArea').removeAttribute('aria-busy');announce('');
   mode=currentMode();
   if(!book())documents[mode]=demo();
   startPage();
@@ -754,15 +799,15 @@ async function initCollection(){
       announce('正在打开本机示例库…');
       const [r,i]=await Promise.all([localFile('cases.json'),localFile('index.json')]);
       shelf.counts=await i.json();shelf.records=parsePack(await r.json());
+    }else if(['http:','https:'].includes(location.protocol)){
+      shelf.records=hostedCases();
     }
     announce('');
   }catch{announce('示例库读取失败，可重新导入本地示例包。')}
   shelf.ready=true;
-  if(shelf.records&&!location.hash.includes('/')&&location.hash!=='#demo'){
-    history.replaceState(null,'','#'+currentMode()+'/cases/AncientBook/2');
-  }
   activate();
 }
 
+document.body.classList.add('opening');
 initCollection();
 new ResizeObserver(()=>{if(book())draw()}).observe(stage);

@@ -143,3 +143,7 @@ body:has(#library:not([hidden])) .heading{margin:18px 0}
 body:has(#library:not([hidden])) #library{margin-bottom:13px}
 #library:not([hidden])~.desk>*{height:clamp(574px,calc(100dvh - 316px),940px)}
 }
+
+.opening .heading,.opening .desk,.opening footer{display:none}
+.opening #shelfNotice{margin:12vh auto;max-width:620px;text-align:center;font-size:16px;padding:24px}
+#shelfNotice button{margin:0 6px}
