@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>观文 · 古文献研读台</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./app.js"></script>
+</head>
+<body>
+<header><div class="bar">
+<div class="brand"><b>觀<br>文</b><strong>观文</strong><i></i>古文献研读台</div>
+<nav aria-label="研读方式"><button id="alone">孤本识读</button><button id="parallel">文献校勘</button></nav>
+<div class="actions"><button id="help">使用说明</button><button id="open" class="red">＋ 导入材料</button></div>
+</div></header>
+<main>
+<div class="heading">
+<div><div class="overline" id="overline"></div><h1 id="title"></h1></div>
+<div class="actions"><select id="pages" aria-label="切换页码"></select><button id="sample">演示卷</button><button class="light" id="save">导出校本 ↓</button></div>
+</div>
+<div class="desk">
+<section class="viewer">
+<div class="toolbar"><div class="actions"><button id="order">读序</button><button id="marks">疑字</button><button id="select">框选</button></div>
+<div class="actions"><button aria-label="缩小" id="minus">−</button><button id="fit" title="点击复位">100%</button><button aria-label="放大" id="plus">＋</button></div></div>
+<div id="stage"><canvas id="page" aria-label="原件图像"></canvas><div id="box"></div><div id="empty" hidden>这份校本没有附图。导入时可同时选择原图。</div></div>
+<div class="caption"><span id="caption"></span><span id="tip"></span></div>
+</section>
+<section class="work">
+<div id="tabs" role="group" aria-label="工作步骤"></div>
+<div id="panel"></div>
+<div class="footer"><span id="status" role="status"></span><button id="undo">↶ 撤销</button><button id="next">下一处 →</button></div>
+</section>
+</div>
+<footer><span>观文　·　浏览器版</span><span>文件仅在本页处理，关闭前请导出。完整模型识读在本机版运行。</span></footer>
+</main>
+<dialog id="importer"><div class="row"><h2>导入材料</h2><button data-close>关闭 ×</button></div>
+<form id="load">
+<p>选择本机观文导出的 JSON，可同时附上对应原图。也可单独打开一张图，录入底稿后逐字研读。</p>
+<label>观文校本或识读记录<input type="file" id="json" accept=".json,application/json"></label>
+<label>原图 · 选填，多页请按顺序选择<input type="file" id="images" multiple accept="image/png,image/jpeg,image/webp,image/bmp"></label>
+<label>底稿 · 无 JSON 时填写<textarea id="draft" rows="3" placeholder="按原读序输入文字，暂缺的字可记为 □"></textarea></label>
+<label id="refLabel">参校本全文<textarea id="ref" rows="3" placeholder="输入参校文字，自动比对增删和异文"></textarea></label>
+<p id="error" role="alert"></p><button class="red">打开研读台</button>
+</form></dialog>
+<dialog id="intro"><div class="row"><h2>怎样使用观文</h2><button data-close>关闭 ×</button></div>
+<p>演示卷《溪山讀書記》为自拟文字和程序排版，示范读法与复核记录均为构造示例。标出的异文留给你判断。</p>
+<h3>孤本识读</h3><p>选择疑字看原图、扩边和增强明暗。导入本机版结果可查看字形库候选和每轮读法。这里不会检索文献或向服务端上传材料。</p>
+<h3>文献校勘</h3><p>输入底稿和参校本，按字符对齐增删异同。点击采纳、存疑或自行录字，原底稿保持不变。对齐时忽略空白，保留标点和异体字。</p>
+<h3>保存与复查</h3><p>可在校本中选字，点「框选」后在原图上拖出字框。浏览器版只在当前标签页保留修改，请离开前导出 JSON。导出含底稿和校记，不含图像。重新导入时请核对图文是否对应。</p>
+</dialog>
+</body></html>
