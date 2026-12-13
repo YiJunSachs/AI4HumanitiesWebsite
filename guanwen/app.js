@@ -97,7 +97,7 @@ function layout(){
   const img=page()?.img;
   canvas.hidden=!img;$('empty').hidden=!!img;
   for(const key of ['select','fit','plus','minus','marks'])$(key).disabled=!img;
-  $('order').disabled=!img||!page().order;
+  $('order').disabled=!img||!(page().order||page().mappedOrder);
   if(!img)return;
   const w=stage.clientWidth,h=stage.clientHeight;
   scale=Math.min((w-38)/img.width,(h-38)/img.height)*zoom;
@@ -121,6 +121,22 @@ function draw(){
     ctx.setLineDash(i===selected?[]:[4/scale,3/scale]);ctx.strokeRect(l,t,r-l,b-t);
   });
   ctx.setLineDash([]);
+  if(order&&page().mappedOrder){
+    // An index is a verified text alignment, never a geometric rank.
+    const aligned=items.map((c,i)=>[c,i]).filter(([c])=>c.box);
+    const gap=Math.max(1,Math.ceil(aligned.length/18));
+    let previous=[];
+    for(let k=0;k<aligned.length;k+=gap){
+      const [c,i]=aligned[k], [x,y,r,b]=c.box;
+      const mid=(x+r)/2,top=(y+b)/2;
+      if(previous.some(([u,v])=>Math.hypot(u-mid,v-top)*scale<32))continue;
+      previous.push([mid,top]);
+      const w=String(i+1).length*7+10;
+      ctx.fillStyle='#225b50ec';ctx.fillRect(mid-w/scale/2,top-9/scale,w/scale,18/scale);
+      ctx.textAlign='center';ctx.font='bold '+(11/scale)+'px sans-serif';ctx.fillStyle='#fff';
+      ctx.fillText(i+1,mid,top+4/scale);
+    }
+  }
   if(order&&page().order){
     for(let i=0;i<8;i++){
       const x=1153-124.44*i;
@@ -166,8 +182,8 @@ function decide(kind,text){
 }
 function context(c){
   const line=el('div','context');
-  const part=a=>a.map(c=>c.base).join('');
-  line.append(part(page().items.slice(Math.max(0,selected-5),selected)),el('mark','',c.base||'∅'),part(page().items.slice(selected+1,selected+6)));
+  const part=a=>a.map(c=>c.base?compactLabel(c.base):'').join('');
+  line.append(part(page().items.slice(Math.max(0,selected-5),selected)),el('mark','',compactLabel(c.base)),part(page().items.slice(selected+1,selected+6)));
   panel.append(line);
 }
 // A local shape comparator for user-specified candidates. No surrounding text enters the comparison.
@@ -229,13 +245,13 @@ function examine(){
   head.append(el('h2','',mode==='alone'?'逐字核验':'异文对读'),el('small','',issues.length+' 处'+(mode==='alone'?'疑字':'异文')+' · 第 '+(selected+1)+' 位'));
   panel.append(head);
   const pills=el('div','pills');
-  issues.forEach(z=>pills.append(btn((z.base||'∅')+' → '+(z.alt||'∅'),()=>focusAt(page().items.indexOf(z)),z===c?'active':z.decision?'done':'')));
+  issues.forEach(z=>pills.append(btn(compactLabel(z.base)+' → '+compactLabel(z.alt),()=>focusAt(page().items.indexOf(z)),z===c?'active':z.decision?'done':'')));
   if(issues.length)panel.append(pills);
   context(c);
   const tiles=el('div','tiles');
   const addTile=(name,text,kind)=>{
     const tile=el('div','tile');
-    tile.append(page().img&&c.box&&kind!=null?crop(c.box,kind):el('div','big',text||'∅'),el('small','',name));
+    tile.append(page().img&&c.box&&kind!=null?crop(c.box,kind):el('div','big',compactLabel(text)),el('small','',name));
     if(text!=null&&kind!=null&&c.box&&page().img)tile.append(el('strong','',text||'∅'));
     tiles.append(tile);
   };
@@ -250,13 +266,18 @@ function examine(){
     addTile('底稿',c.base,0);addTile('参校读法',c.alt);addTile('校本',c.decision?.text??c.base);
   }
   panel.append(tiles);
+  if(c.base.length>12||c.alt.length>12){
+    const full=el('details','longVariant');
+    full.append(el('summary','','展开完整异文'),el('p','','底稿　'+(c.base||'∅')),el('p','','候选　'+(c.alt||'∅')));
+    panel.append(full);
+  }
   const hint=c.decision?'已'+c.decision.kind+'　校本记作「'+(c.decision.text||'删')+'」':
     c.verdict||(mode==='parallel'?'参校本仅供对读，请依原件取舍。∅ 表示此处无字。':c.box?'对照原形与处理后的字图，读法不明时可暂存疑。':'可先选择底稿字，再用「框选」在原件上标出其位置。');
   panel.append(el('div','note',hint));
   if(c.glyphs?.length)panel.append(el('p','','外部字例　'+c.glyphs.join('　')));
   const actions=el('div','choices');
   actions.append(btn('保留底稿',()=>decide('保留',c.base),'light'),btn('存疑 □',()=>decide('存疑','□'),'light'));
-  if(c.base!==c.alt)actions.append(btn(c.alt?'采纳「'+c.alt+'」':'采纳删除',()=>decide('采纳',c.alt),'green'));
+  if(c.base!==c.alt)actions.append(btn(c.alt?'采纳「'+compactLabel(c.alt)+'」':'采纳删除',()=>decide('采纳',c.alt),'green'));
   panel.append(actions);
   const manual=el('div','manual'),input=el('input'),note=el('input');
   input.placeholder='自录';input.maxLength=16;input.ariaLabel='自录文字';
@@ -270,8 +291,8 @@ function trace(){
   function entry(title,value){
     const e=el('div','trace');e.append(el('h3','',title),el('p','',value));steps.append(e);
   }
-  entry('01　观形与读序',page().order?'示例为竖排右起。点击左上方「读序」可查看各列的阅读次序。':'仅显示已定位的字框。混排、甲骨和环铭请核对原图。');
-  entry('02　初读', '所选位置底稿为「'+(c.base||'空')+'」。'+(book().demo?'这里使用自拟的演示稿。':'内容来自本次导入。'));
+  entry('01　观形与读序',page().detail? page().detail :page().order?'示例为竖排右起。点击左上方「读序」可查看各列的阅读次序。':'仅显示已定位的字框。混排、甲骨和环铭请核对原图。');
+  entry('02　初读', '所选位置底稿为「'+(c.base||'空')+'」。'+(book().demo?'这里使用自拟的演示稿。':book().archive?'内容来自历史机器底稿。':'内容来自本次导入。'));
   if(mode==='alone'){
     entry('03　比形',c.glyphs?.length?'字例候选及相似度　'+c.glyphs.join('　'):'没有导入外部字例。浏览器只对原件做局部图像处理。');
     entry('04　疑字复核',(c.steps?.map(([name,v])=>name+'　'+v).join('　/　')||'此字没有模型复读记录。')+' '+(c.verdict||'')+(page().policy||''));
@@ -290,15 +311,17 @@ function textTab(){
   for(const c of page().items)if(c.decision?.note)panel.append(el('p','',c.base+'　'+c.decision.note));
 }
 function render(){
+  caseControls();
+  $('modeNotice').hidden=!page().notice;$('modeNotice').textContent=page().notice||'';
   const b=book(),p=page(),issues=changes();
   $('alone').classList.toggle('active',mode==='alone');$('parallel').classList.toggle('active',mode==='parallel');
   $('title').textContent=b.title;
-  $('overline').textContent=(b.demo?'自拟演示卷':'本地材料')+'　/　'+(p.carrier||'自录')+'　/　'+(mode==='alone'?'无参校本':'文献对读');
+  $('overline').textContent=(b.archive?(b.archive.kind==='cases'?'固定 70 页':'全量验证集'):b.demo?'自拟演示卷':'本地材料')+'　/　'+(p.carrier||'自录')+'　/　'+(mode==='alone'?'无参校本':'文献对读');
   $('pages').hidden=b.pages.length===1;
   $('pages').replaceChildren(...b.pages.map((p,i)=>new Option('第 '+(i+1)+' 页',i,false,i===pageIndex)));
   $('order').classList.toggle('active',order);$('marks').classList.toggle('active',marks);
-  $('caption').textContent=(p.order||'手动核读')+'　·　'+p.items.filter(c=>c.base).length+' 字';
-  $('tip').textContent=selecting?'拖动框选当前字':p.img?'拖动平移 · 滚轮缩放':'仅文字';
+  $('caption').textContent=(p.order||(b.archive?'历史回放':'手动核读'))+'　·　'+p.items.filter(c=>c.base).length+' 字';
+  $('tip').textContent=order&&p.mappedOrder?'数字为已对齐的底稿字位':selecting?'拖动框选当前字':p.img?'拖动平移 · 滚轮缩放':'仅文字';
   $('status').textContent='已核 '+issues.filter(c=>c.decision).length+' / '+issues.length+' 处';
   $('undo').disabled=!p.undo.length;
   $('tabs').replaceChildren(...[mode==='alone'?'疑字核验':'异文校勘','研读过程','校本'].map((name,j)=>btn(name,()=>{tab=j;render()},j===tab?'active':'')));
@@ -314,16 +337,11 @@ function startPage(i=0){
   selected=Math.max(0,page().items.findIndex(c=>c.issue&&!c.decision));
   setBox(false);render();
 }
-function start(){
-  mode=location.hash==='#parallel'?'parallel':'alone';
-  if(!book())documents[mode]=demo();
-  startPage();window.scrollTo(0,0);
-}
 function magnify(k){
   const z=Math.min(6,Math.max(.7,zoom*k));dx*=z/zoom;dy*=z/zoom;zoom=z;draw();
 }
-$('alone').onclick=()=>location.hash='alone';$('parallel').onclick=()=>location.hash='parallel';
-window.onhashchange=start;
+$('alone').onclick=()=>switchView('alone');$('parallel').onclick=()=>switchView('parallel');
+window.onhashchange=activate;
 $('marks').onclick=()=>{marks=!marks;render()};
 $('order').onclick=()=>{order=!order;render()};
 $('plus').onclick=()=>magnify(1.22);$('minus').onclick=()=>magnify(1/1.22);
@@ -381,7 +399,10 @@ $('next').onclick=()=>{
   }
 };
 function canReplace(m){return !dirty(documents[m])||confirm('替换当前材料会清除本页的修改，请确认已导出校本。')}
-$('sample').onclick=()=>{if(canReplace(mode)){documents[mode]=demo();startPage()}};
+$('sample').onclick=()=>{
+  if(book()?.archive){leaveCase();history.replaceState(null,'','#'+mode);startPage();return}
+  if(canReplace(mode)){documents[mode]=demo();startPage()}
+};
 $('help').onclick=()=>$('intro').showModal();
 $('open').onclick=()=>{
   $('refLabel').hidden=mode==='alone';$('error').textContent='';
@@ -396,7 +417,7 @@ function exportRecord(){
 $('save').onclick=()=>{
   const a=el('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(exportRecord(),null,2)],{type:'application/json'}));
-  a.download='观文-'+mode+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  a.download='观文-'+(book().archive?book().title+'-':'')+mode+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 };
 function check(test,message='校本格式不符合要求，请检查文件。'){if(!test)throw Error(message)}
 function validBox(b){
@@ -405,7 +426,7 @@ function validBox(b){
 function readBrowser(p){
   check(Array.isArray(p.items)&&p.items.length>0&&p.items.length<=6000);
   const items=p.items.map(v=>{
-    check(typeof v.base==='string'&&typeof v.alt==='string'&&v.base.length<=6000&&v.alt.length<=6000);
+    check(typeof v.base==='string'&&typeof v.alt==='string'&&v.base.length<=14000&&v.alt.length<=14000);
     const z=item(v.base,v.alt,validBox(v.box)?v.box:null);
     z.issue=z.issue||!!v.issue;
     if(typeof v.decision?.text==='string')z.decision={text:v.decision.text,kind:String(v.decision.kind),note:String(v.decision.note||'')};
@@ -474,6 +495,7 @@ function decode(a,draft,ref){
   return {view:a?'parallel':mode,title:a?'文献校勘记录':'未题名原件',pages:[{items}]};
 }
 async function loadMaterials(a,images,draft,ref){
+  if(a?.format==='guanwen-collection-v1')return installPack(a);
   const result=decode(a,draft,ref);
   check(!images.length||images.length===result.pages.length,'请按顺序为每页选择一张对应原图，或不附图。');
   let pixels=0;
@@ -492,6 +514,7 @@ async function loadMaterials(a,images,draft,ref){
       p.img=specimen().img;p.order='竖排右起';
     }
   }
+  if(book()?.archive){leaveCase();history.replaceState(null,'','#'+mode);startPage()}
   if(!canReplace(result.view))return;
   documents[result.view]=result;
   if(mode!==result.view)location.hash=result.view;
@@ -506,5 +529,240 @@ $('load').onsubmit=async e=>{
     await loadMaterials(a,[...$('images').files],$('draft').value,$('ref').value);
   }catch(err){$('error').textContent=err instanceof SyntaxError?'无法解析 JSON，请检查文件。':err.message}
 };
-start();
-new ResizeObserver(()=>draw()).observe(stage);
+// Case files are read as data. Imported strings and identifiers never become HTML or URLs.
+const localServer=document.body.dataset.local==='yes'&&['127.0.0.1','localhost'].includes(location.hostname);
+const carrierList=['AncientBook','Calligraphy','Inscription','JianDu','Oracle','Silk','BronzeInscription'];
+const shelf={records:null,counts:null,key:null,sequence:0,edits:new Map(),normal:{},ready:false};
+const currentMode=()=>location.hash.startsWith('#parallel')?'parallel':'alone';
+const compactLabel=t=>Array.from(t||'∅').length>8?Array.from(t).slice(0,5).join('')+'…':t||'∅';
+function announce(t){
+  $('shelfNotice').hidden=!t;$('shelfNotice').textContent=t;
+}
+function parsePack(data){
+  check(data?.format==='guanwen-collection-v1'&&Array.isArray(data.pages)&&data.pages.length===70,'请选择观文固定 70 页示例包。');
+  const maps=Object.fromEntries(carrierList.map(k=>[k,[]]));
+  for(const p of data.pages){
+    check(carrierList.includes(p.group)&&Number.isInteger(p.number)&&p.number>=1&&p.number<=10&&!maps[p.group][p.number-1]);
+    check(typeof p.jpeg==='string'&&p.jpeg.startsWith('/9j/')&&p.jpeg.length<=8500000&&/^[A-Za-z0-9+/]+=*$/.test(p.jpeg));
+    check(Array.isArray(p.size)&&p.size.length===2&&p.size.every(x=>Number.isInteger(x)&&x>0&&x<=3000));
+    for(const name of ['alone','parallel']){
+      const r=p[name];
+      check(typeof r?.draft==='string'&&r.draft.length>0&&r.draft.length<=14000&&typeof r.pred==='string'&&r.pred.length<=14000);
+    }
+    check(Array.isArray(p.alone.boxes)&&Array.isArray(p.alone.checks)&&p.alone.checks.length<=24);
+    check(Array.from(p.alone.pred).length===Array.from(p.alone.draft).length);
+    maps[p.group][p.number-1]=p;
+  }
+  return maps;
+}
+function archiveItems(r,view,kind){
+  const a=Array.from(r.draft),b=Array.from(r.pred);
+  if(!a.length)return [item('□')];
+  if(kind==='cases'&&view==='alone'){
+    const list=a.map((v,i)=>item(v,b[i]));
+    for(const [n,box,read,glyphs] of r.boxes){
+      if(!Number.isInteger(n)||!list[n]||!validBox(box))continue;
+      const z=list[n];
+      z.box=box;
+      if(Array.isArray(glyphs))z.glyphs=glyphs.slice(0,3).map(h=>String(h[0])+' '+Number(h[1]).toFixed(2));
+      if(read&&read!=='□'&&read!==z.base)z.verdict='单字读作「'+read+'」。整页底稿为「'+z.base+'」，请对照原图。';
+    }
+    for(const [n,steps,guess,verdict] of r.checks){
+      if(!Number.isInteger(n)||!list[n]||!Array.isArray(steps))continue;
+      const z=list[n];z.issue=true;
+      z.steps=steps.slice(0,2).map(t=>[String(t[0]),String(t[1])]);
+      z.verdict=verdict+'。核验候选「'+guess+'」，机器终稿「'+z.alt+'」。';
+    }
+    return list;
+  }
+  if(!b.length||r.draft===r.pred)return a.map(v=>item(v));
+  // Long repeated outputs are kept intact. Avoid an unbounded edit-distance matrix.
+  if(a.length*b.length>5000000)return [item(r.draft,r.pred)];
+  const result=align(a,b),list=[];
+  for(const z of result){
+    const prev=list.at(-1);
+    if(prev&&z.issue&&prev.issue&&(!z.base&&!prev.base||!z.alt&&!prev.alt)){
+      prev.base+=z.base;prev.alt+=z.alt;
+    }else list.push(z);
+  }
+  return list;
+}
+function caseControls(){
+  const active=book()?.archive;
+  $('library').hidden=!active;
+  $('caseSource').hidden=!shelf.records;
+  $('caseSource').textContent=active?.kind==='cases'?'固定 70 页 ✓':'固定 70 页';
+  $('browseFull').hidden=!localServer||!shelf.counts;
+  $('packDownload').hidden=!localServer;
+  $('browseFull').textContent=active?.kind==='full'?'全量资料 ✓':'全量资料';
+  $('packOpen').hidden=!!shelf.records;
+  $('sample').textContent=active?'返回演示':'演示卷';
+  if(!active)return;
+  const {kind,group,number}=active;
+  const n=kind==='full'?shelf.counts[group]:10;
+  $('groups').replaceChildren(...carrierList.map(key=>btn(types[key],()=>navigate(kind,key,1),group===key?'active':'')));
+  $('previousCase').disabled=number<=1;
+  $('nextCase').disabled=number>=n;
+  $('jump').value=number;$('jump').max=n;
+  $('limit').textContent='/ '+n;
+  $('numbers').replaceChildren();
+  $('numbers').hidden=kind!=='cases';
+  if(kind==='cases'){
+    for(const row of shelf.records[group]){
+      const has=!!row.alone.checks.length;
+      const b=btn(pad(row.number),()=>navigate(kind,group,row.number),(row.number===number?'selected ':'')+(has?'reviewed':''));
+      b.title=types[group]+' '+pad(row.number)+(has?' · 有疑字复核':'');
+      b.setAttribute('aria-label',b.title);
+      $('numbers').append(b);
+    }
+  }
+  $('legend').textContent=kind==='full'?'本机验证集 · 17,895 页 · 历史 V1 回放':'固定样本 · 70 页 · 朱点标记有疑字复核的页面';
+}
+function preserve(){
+  const b=book();
+  if(!b)return;
+  if(!b.archive){shelf.normal[mode]=b;return}
+  const p=b.pages[0];
+  if(p.undo.length)shelf.edits.set(b.archive.id,{...p,img:null});
+  else shelf.edits.delete(b.archive.id);
+}
+function navigate(kind,group,number,view=mode){
+  if(!carrierList.includes(group)||!['cases','full'].includes(kind))return;
+  if(kind==='full'&&!localServer||kind==='cases'&&!shelf.records)return;
+  const n=kind==='full'?shelf.counts[group]:10;
+  if(!Number.isInteger(number)||number<1||number>n){announce('页码范围为 1 至 '+n);return}
+  const route='#'+[view,kind,group,number].join('/');
+  if(location.hash===route)loadCase(kind,group,number,view);
+  else location.hash=route;
+}
+function source(kind){
+  const group=book()?.archive?.group||'AncientBook';
+  navigate(kind,group,kind==='cases'&&group==='AncientBook'?2:1);
+}
+function switchView(view){
+  const c=book()?.archive;
+  if(c)navigate(c.kind,c.group,c.number,view);
+  else location.hash=view;
+}
+async function localFile(path){
+  check(localServer);
+  const response=await fetch('./'+path,{cache:'no-store',credentials:'omit'});
+  check(response.ok,'本机材料暂时无法读取。');
+  return response;
+}
+async function loadCase(kind,group,number,view){
+  const seq=++shelf.sequence;
+  const id=[view,kind,group,number].join('/');
+  try{
+    const fixed=kind==='cases';
+    check(carrierList.includes(group)&&Number.isInteger(number)&&number>0);
+    check(fixed?shelf.records&&number<=10:kind==='full'&&localServer&&number<=shelf.counts[group]);
+    const row=fixed?shelf.records[group][number-1]:null;
+    const root='data/'+group+'/'+number+'/';
+    $('deskArea').setAttribute('aria-busy','true');
+    announce(fixed?'':'正在读取本机档案…');
+    let image,r;
+    if(fixed){
+      const bytes=Uint8Array.from(atob(row.jpeg),v=>v.charCodeAt(0));
+      image=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+      check(image.width===row.size[0]&&image.height===row.size[1]);
+      r=row[view];
+    }else{
+      const [res,pic]=await Promise.all([localFile(root+view+'.json'),localFile(root+'image.jpg')]);
+      r=await res.json();image=await createImageBitmap(await pic.blob());
+    }
+    if(seq!==shelf.sequence){image.close();return}
+    const p=shelf.edits.get(id)||{items:archiveItems(r,view,kind),undo:[],carrier:types[group]};
+    check(p.items.length>0);
+    p.img=image;
+    p.mappedOrder=fixed&&view==='alone'&&!r.ambiguous&&r.boxes.length>1;
+    const route=carrierList.includes(r.route)?types[r.route]:'未取得';
+    p.notice=view==='parallel'?'文献校勘 · 语义库含评测 GT，展示机器建议。':fixed?'孤本识读 · 只用单页证据和外部单字字例。':'历史 V1 字形库组 · 未查语义库。';
+    if(!fixed&&!r.present)p.notice=r.draft?'缺少该组终稿，暂时展示专家底稿。':'缺少匹配的专家记录，仅展示图片。□ 为占位符。';
+    if(fixed&&view==='alone'&&r.ambiguous)p.notice+=' 读序待核。';
+    p.detail='历史专家路由为'+route+'。'+(fixed&&view==='alone'?
+      '候选读序为'+r.direction+(r.ambiguous?'，方向待核。':'。')+'定位 '+r.boxes.length+' 个字，追加复核 '+r.checks.length+' 处。':'此记录没有可直接对应底稿的字框，可手动定位。');
+    p.policy=fixed&&view==='alone'?' 浏览器裁片用于看图，读法取自历史记录。':'';
+    preserve();
+    const prev=book();
+    if(prev?.archive)prev.pages[0].img?.close();
+    mode=view;
+    documents[mode]={title:types[group]+' · 第 '+pad(number)+' 页',pages:[p],archive:{id,kind,group,number}};
+    announce('');startPage();
+    if(fixed&&view==='alone'&&r.checks.length){
+      const at=p.items.findIndex(c=>c.steps?.length&&c.alt!==c.base&&!c.decision);
+      if(at>=0)focusAt(at);
+    }
+  }catch(err){
+    if(seq===shelf.sequence){
+      if(!book()){documents[mode]=demo();startPage()}
+      announce('这页暂时无法打开，请核对材料后重试。');
+    }
+  }finally{
+    if(seq===shelf.sequence)$('deskArea').removeAttribute('aria-busy');
+  }
+}
+function leaveCase(){
+  ++shelf.sequence;preserve();
+  if(book()?.archive)page().img?.close();
+  $('deskArea').removeAttribute('aria-busy');
+  for(const view of ['alone','parallel']){
+    if(documents[view]?.archive)documents[view]=shelf.normal[view]||demo();
+  }
+  announce('');
+}
+function activate(){
+  if(!shelf.ready)return;
+  const match=location.hash.match(/^#(alone|parallel)\/(cases|full)\/([A-Za-z]+)\/(\d+)$/);
+  if(match&&(match[2]==='cases'?shelf.records:localServer)){
+    loadCase(match[2],match[3],Number(match[4]),match[1]);return;
+  }
+  if(book()?.archive)leaveCase();
+  mode=currentMode();
+  if(!book())documents[mode]=demo();
+  startPage();
+}
+async function installPack(data){
+  const next=parsePack(data);
+  if(shelf.records&&shelf.edits.size&&!confirm('更换示例包将清除本次校记，请确认已保存。'))return;
+  leaveCase();shelf.records=next;shelf.edits.clear();
+  $('importer').close();$('load').reset();
+  if(!location.hash.includes('/cases/'))source('cases');
+  else activate();
+}
+async function initCollection(){
+  $('packOpen').onclick=()=>$('packInput').click();
+  $('packInput').onchange=async e=>{
+    try{
+      const f=e.target.files[0];if(!f)return;
+      check(f.size<48*1024*1024);
+      await installPack(JSON.parse(await f.text()));
+    }catch{announce('请打开观文 70 页示例包 JSON。文件只在当前浏览器读取。')}
+    finally{e.target.value=''}
+  };
+  $('caseSource').onclick=()=>source('cases');
+  $('browseFull').onclick=()=>source('full');
+  for(const [key,step] of [['previousCase',-1],['nextCase',1]]){
+    $(key).onclick=()=>{const a=book().archive;navigate(a.kind,a.group,a.number+step)};
+  }
+  $('goTo').onsubmit=e=>{e.preventDefault();const a=book().archive;navigate(a.kind,a.group,Number($('jump').value))};
+  const pack=$('embeddedCases');
+  try{
+    if(pack){
+      shelf.records=parsePack(JSON.parse(pack.textContent));pack.remove();
+    }else if(localServer){
+      announce('正在打开本机示例库…');
+      const [r,i]=await Promise.all([localFile('cases.json'),localFile('index.json')]);
+      shelf.counts=await i.json();shelf.records=parsePack(await r.json());
+    }
+    announce('');
+  }catch{announce('示例库读取失败，可重新导入本地示例包。')}
+  shelf.ready=true;
+  if(shelf.records&&!location.hash.includes('/')&&location.hash!=='#demo'){
+    history.replaceState(null,'','#'+currentMode()+'/cases/AncientBook/2');
+  }
+  activate();
+}
+
+initCollection();
+new ResizeObserver(()=>{if(book())draw()}).observe(stage);

@@ -101,3 +101,45 @@ main{padding:0 3vw}.desk{display:flex;flex-direction:column}.heading{margin:16px
 .pills{margin:12px 0}
 .shape{margin:13px 0 3px;color:var(--green);font-size:13px}
 .shape summary{cursor:pointer}
+#shelfNotice,#modeNotice{background:#edf2ec;color:#35594f;font-size:13px;padding:10px 20px}
+#modeNotice{font-size:12px}
+#library{border-block:1px solid var(--line);padding:10px 0 12px;margin:-5px 0 18px}
+.catalogLine,.turn,#goTo,#groups,#numbers{display:flex;align-items:center;gap:8px}
+.catalogLine{justify-content:space-between;flex-wrap:wrap;gap:8px}
+.catalogLine+.catalogLine{margin-top:9px}
+#groups,#numbers{flex-wrap:wrap}
+#groups button{font-size:14px;letter-spacing:1px;padding:5px 11px}
+#groups .active{background:var(--green);color:white}
+#numbers button{padding:4px 13px;position:relative;font:500 14px/1.45 system-ui;color:#54625b;border:1px solid #deded3;background:#fffdf8}
+#numbers .selected{border-color:var(--red);color:var(--red);background:#fff1e7}
+#numbers .reviewed:after{content:"";position:absolute;right:3px;top:4px;width:4px;height:4px;background:#af4026;border-radius:50%}
+.turn button{padding:2px 11px;font-size:20px;line-height:1.35}
+#goTo button,#limit,#jump{font:13px/1.4 system-ui}
+#jump{width:69px;text-align:center;padding:5px}
+#goTo button{padding:5px 8px;color:var(--green)}
+#deskArea[aria-busy=true]{opacity:.6;pointer-events:none}
+#library:not([hidden])~.desk>*{height:clamp(638px,calc(100dvh - 357px),940px)}
+@media(max-width:1000px){
+.heading .actions{flex-wrap:wrap;justify-content:flex-end}
+#groups button{padding:5px 8px;font-size:13px}
+#numbers button{padding:4px 10px}
+}
+@media(max-width:810px){
+#library:not([hidden])~.desk>.viewer{height:clamp(370px,55dvh,600px)}
+#library:not([hidden])~.desk>.work{height:auto}
+#groups,#numbers{gap:4px}
+#groups button{padding:4px 6px;font-size:12px;letter-spacing:0}
+#numbers button{padding:4px 7px;font-size:12px}
+#legend{font-size:11px}
+.turn{margin-left:auto}
+.heading .actions button{font-size:12px;padding:5px 7px}
+#library{margin:0 0 12px}
+}
+#packDownload{font-size:13px;color:var(--green);text-underline-offset:4px;white-space:nowrap}
+.longVariant{margin:10px 0;color:var(--green);font-size:13px;overflow-wrap:anywhere}
+.longVariant summary{cursor:pointer}
+@media(min-width:1001px){
+body:has(#library:not([hidden])) .heading{margin:18px 0}
+body:has(#library:not([hidden])) #library{margin-bottom:13px}
+#library:not([hidden])~.desk>*{height:clamp(574px,calc(100dvh - 316px),940px)}
+}
