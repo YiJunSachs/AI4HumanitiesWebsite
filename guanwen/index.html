@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>观文 · 古文献研读台</title>
 <link rel="stylesheet" href="./style.css?v=dcf0e3bb77b1">
-<script defer src="./app.js?v=ae5317307287"></script>
+<script defer src="./app.js?v=fd6333ca48fa"></script>
 </head>
 <body>
 <header><div class="bar">
@@ -17,7 +17,7 @@
 <main>
 <div class="heading">
 <div><div class="overline" id="overline"></div><h1 id="title"></h1></div>
-<div class="actions"><select id="pages" aria-label="切换页码"></select><input type="file" id="packInput" hidden accept=".json,application/json"><button id="packOpen" hidden class="light">打开 70 页示例包</button><button id="caseSource" class="light" hidden>固定 70 页</button><button id="browseFull" class="light" hidden>全量资料</button><a id="packDownload" hidden href="./cases.json" download="guanwen-70.json">下载示例包</a><button id="sample">演示卷</button><button class="light" id="save">导出校本 ↓</button></div>
+<div class="actions"><select id="pages" aria-label="切换页码"></select><input type="file" id="packInput" hidden accept=".json,application/json"><button id="packOpen" hidden class="light">打开 70 页示例包</button><button id="caseSource" class="light" hidden>固定 70 页</button><button id="browseFull" class="light" hidden>全量资料</button><a id="packDownload" hidden href="./cases.json" download="guanwen-70.json">下载示例包</a><a class="light" id="detectorLink" href="./detections.html" target="_blank" rel="noopener" style="padding:6px 10px;border:1px solid #b2c8bd;border-radius:6px;text-decoration:none;white-space:nowrap;color:#225b50" hidden>字框检测 ↗</a><button id="sample">演示卷</button><button class="light" id="save">导出校本 ↓</button></div>
 </div>
 <div id="shelfNotice" hidden role="status"></div>
 <section id="library" hidden aria-label="样本选择">

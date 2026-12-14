@@ -1303,6 +1303,9 @@ function caseControls(){
   const active=book()?.archive;
   document.body.classList.remove('opening');
   $('library').hidden=!active;
+  const detect=$('detectorLink');
+  detect.hidden=active?.kind!=='cases'||!shelf.trusted;
+  if(!detect.hidden)detect.href='./detections.html?v=9306ea2990#'+active.group+'-'+pad(active.number);
   $('caseSource').hidden=!shelf.records;
   $('caseSource').textContent=active?.kind==='cases'?'固定 70 页 ✓':'固定 70 页';
   $('browseFull').hidden=!localServer||!shelf.counts;
