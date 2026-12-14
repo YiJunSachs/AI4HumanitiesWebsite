@@ -18,7 +18,7 @@ let zoom=1,dx=0,dy=0,drag=null,scale=1,x0=0,y0=0;
 const book=()=>documents[mode], page=()=>book().pages[pageIndex], cell=()=>page().items[selected];
 const changes=()=>page().items.filter(c=>c.issue);
 const edited=p=>p.items.map(c=>c.decision?.text??c.base).join('');
-const dirty=b=>b?.pages.some(p=>p.undo.length);
+const dirty=b=>b?.pages.some(p=>p.undo.length||p.reviewed);
 const matrix=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 function specimen(){
   const img=matrix(1310,1390),g=img.getContext('2d'),boxes=[];
@@ -73,7 +73,7 @@ function demo(){
       c.verdict=second===alt?'两次复读相同，建议对照原字后再决定。':'两次读法有分歧，建议暂时存疑。';
     }
   }
-  return {title:'溪山讀書記',demo:true,pages:[{img,items,undo:[],carrier:'古籍',order:'竖排右起'}]};
+  return {title:'溪山讀書記',demo:true,pages:[{img,items,undo:[],source:'demo',carrier:'古籍',order:'竖排右起'}]};
 }
 // Align by Unicode code point. Insertions occupy their own slot and never shift image coordinates.
 function align(base,ref){
@@ -96,8 +96,8 @@ function align(base,ref){
 function layout(){
   const img=page()?.img;
   canvas.hidden=!img;$('empty').hidden=!!img;
-  for(const key of ['select','fit','plus','minus','marks'])$(key).disabled=!img;
-  $('order').disabled=!img||!(page().order||page().mappedOrder);
+  for(const key of ['select','fit','plus','minus','marks'])$(key).disabled=!img||tab===5&&['select','marks'].includes(key);
+  $('order').disabled=tab===5||!img||!(page().order||page().mappedOrder);
   if(!img)return;
   const w=stage.clientWidth,h=stage.clientHeight;
   scale=Math.min((w-38)/img.width,(h-38)/img.height)*zoom;
@@ -113,6 +113,7 @@ function draw(){
   if(!img)return;
   if(canvas.width!==img.width||canvas.height!==img.height){canvas.width=img.width;canvas.height=img.height}
   ctx.drawImage(img,0,0);
+  if(tab===5){ctx.setLineDash([]);markGlyphs();return}
   items.forEach((c,i)=>{
     if(!c.box||(!(marks&&c.issue)&&i!==selected))return;
     const [l,t,r,b]=c.box,color=c.decision?'#246753':'#ab3925';
@@ -163,8 +164,8 @@ function crop(box,kind){
   }
   return out;
 }
-function focusAt(i){
-  selected=i;tab=0;
+function focusAt(i,destination=0){
+  selected=i;tab=destination;
   if(zoom>1&&cell().box&&page().img){
     const [x,y,r,b]=cell().box;
     dx=(page().img.width-x-r)*scale/2;dy=(page().img.height-y-b)*scale/2;
@@ -174,6 +175,7 @@ function focusAt(i){
 function saveChange(patch){
   const c=cell();
   page().undo.push([selected,{decision:c.decision,box:c.box,issue:c.issue}]);
+  page().reviewed=false;
   Object.assign(c,patch);
   render();
 }
@@ -231,7 +233,7 @@ function shapePanel(c,manual){
   const compare=btn('比较字形',()=>{
     const ranks=compareShapes(crop(c.box,0),input.value);
     result.replaceChildren(...ranks.slice(0,6).map(({ch,sim})=>btn(ch+' '+sim.toFixed(2),()=>{
-      manual.value=ch;manual.focus();
+      manual.parentElement.hidden=false;manual.value=ch;manual.focus();
     })));
     if(!ranks.length)result.textContent='请检查字框和候选字。';
   },'light');
@@ -245,9 +247,10 @@ function examine(){
   head.append(el('h2','',mode==='alone'?'逐字核验':'异文对读'),el('small','',issues.length+' 处'+(mode==='alone'?'疑字':'异文')+' · 第 '+(selected+1)+' 位'));
   panel.append(head);
   const pills=el('div','pills');
-  issues.forEach(z=>pills.append(btn(compactLabel(z.base)+' → '+compactLabel(z.alt),()=>focusAt(page().items.indexOf(z)),z===c?'active':z.decision?'done':'')));
+  issues.forEach(z=>pills.append(btn(outcome(z),()=>focusAt(page().items.indexOf(z)),z===c?'active':z.decision?'done':'')));
   if(issues.length)panel.append(pills);
   context(c);
+  if(page().source==='missing'){panel.append(el('p','',machineReason(c,page())));return}
   const tiles=el('div','tiles');
   const addTile=(name,text,kind)=>{
     const tile=el('div','tile');
@@ -260,10 +263,10 @@ function examine(){
     for(let j=0;j<2;j++){
       const step=c.steps?.[j],name=step?.[0]||(j?'增强明暗':'扩边看笔画');
       if(step||c.box&&page().img)addTile(name,step?.[1],name.includes('明暗')?2:name.includes('扩边')?1:null);
-      else addTile(j?'校本':'候选',j?(c.decision?.text??c.base):c.alt);
+      else addTile(j?'人工校本':'候选',j?(c.decision?.text??c.base):c.alt);
     }
   }else{
-    addTile('底稿',c.base,0);addTile('参校读法',c.alt);addTile('校本',c.decision?.text??c.base);
+    addTile('底稿',c.base,0);addTile(page().source==='model'?'校勘稿':'参校读法',c.alt);addTile('人工校本',c.decision?.text??c.base);
   }
   panel.append(tiles);
   if(c.base.length>12||c.alt.length>12){
@@ -274,46 +277,465 @@ function examine(){
   const hint=c.decision?'已'+c.decision.kind+'　校本记作「'+(c.decision.text||'删')+'」':
     c.verdict||(mode==='parallel'?'参校本仅供对读，请依原件取舍。∅ 表示此处无字。':c.box?'对照原形与处理后的字图，读法不明时可暂存疑。':'可先选择底稿字，再用「框选」在原件上标出其位置。');
   panel.append(el('div','note',hint));
-  if(c.glyphs?.length)panel.append(el('p','','外部字例　'+c.glyphs.join('　')));
-  const actions=el('div','choices');
-  actions.append(btn('保留底稿',()=>decide('保留',c.base),'light'),btn('存疑 □',()=>decide('存疑','□'),'light'));
-  if(c.base!==c.alt)actions.append(btn(c.alt?'采纳「'+compactLabel(c.alt)+'」':'采纳删除',()=>decide('采纳',c.alt),'green'));
-  panel.append(actions);
-  const manual=el('div','manual'),input=el('input'),note=el('input');
-  input.placeholder='自录';input.maxLength=16;input.ariaLabel='自录文字';
-  note.placeholder='校记（选填）';note.ariaLabel='校记';note.id='note';note.maxLength=500;note.value=c.decision?.note||'';
-  manual.append(input,note,btn('记入',()=>decide('自录',input.value.trim()||(c.decision?.text??c.base)),'light'));
-  panel.append(manual);
-  if(mode==="alone"&&page().img&&c.box)shapePanel(c,input);
+  if(mode==='alone'){
+    if(c.glyphs?.length||isFixed(page()))panel.append(el('p','',describeGlyph(c,page())));
+    glyphLink(c,page());
+    if(page().img&&c.box&&$('customReading'))shapePanel(c,$('customReading'));
+  }
 }
 function trace(){
-  const c=cell(),steps=el('div');
+  const p=page(),c=cell(),steps=el('div');
+  statusCard(p,c);
   function entry(title,value){
     const e=el('div','trace');e.append(el('h3','',title),el('p','',value));steps.append(e);
+    return e;
   }
-  entry('01　观形与读序',page().detail? page().detail :page().order?'示例为竖排右起。点击左上方「读序」可查看各列的阅读次序。':'仅显示已定位的字框。混排、甲骨和环铭请核对原图。');
-  entry('02　初读', '所选位置底稿为「'+(c.base||'空')+'」。'+(book().demo?'这里使用自拟的演示稿。':book().archive?'内容来自历史机器底稿。':'内容来自本次导入。'));
+  entry('01　观形与读序',p.detail||(p.order?'示例为竖排右起。点击左上方「读序」查看列序。':'仅显示已定位的字框。混排、甲骨和环铭请核对原图。'));
+  if(p.source==='missing'){
+    entry('02　初读',machineReason(c,p));panel.append(steps);return;
+  }
+  entry('02　初读','底稿「'+(c.base||'空')+'」。'+(book().demo?'这里使用自拟的演示稿。':book().archive?'内容来自历史机器底稿。':'内容来自本次导入。')+(c.single?' 字框单字读作「'+c.single+'」。':''));
   if(mode==='alone'){
-    entry('03　比形',c.glyphs?.length?'字例候选及相似度　'+c.glyphs.join('　'):'没有导入外部字例。浏览器只对原件做局部图像处理。');
-    entry('04　疑字复核',(c.steps?.map(([name,v])=>name+'　'+v).join('　/　')||'此字没有模型复读记录。')+' '+(c.verdict||'')+(page().policy||''));
-  }else entry('03　对读','底稿「'+(c.base||'空')+'」　参校「'+(c.alt||'空')+'」。多出的字和缺字均可单独处理。');
-  entry('校定',c.decision?c.decision.kind+'　'+c.decision.text+'　'+c.decision.note:'尚未校定，沿用底稿。');
+    const shape=entry('03　比形',describeGlyph(c,p));
+    glyphLink(c,p,shape);
+    const report=c.steps?.map(([name,v])=>name+'读作「'+v+'」').join('，');
+    entry('04　疑字复核',(report?report+'。':p.stop&&!p.hasChecks?'本页未追加复读。'+p.stop+'。':'此字没有单独的复读记录。')+(p.policy||''));
+  }else entry('03　对读',p.source==='draft'?'未附参校读法。':'底稿「'+(c.base||'空')+'」　'+(p.source==='model'?'校勘稿':'参校本')+'「'+(c.alt||'空')+'」。');
+  entry(sourceLabel(p)+'　'+outcome(c,p),machineReason(c,p));
+  entry('专家终审',c.decision?manualLabel(c)+(c.decision.note?'　'+c.decision.note:''):c.issue?'此处待人工确认。':p.reviewed?'本页已终审，此处无单独批注。':'此处未添加人工批注。');
   panel.append(steps);
 }
+// Historical recommendations never depend on whether someone clicked a decision.
+const changed=c=>c.base!==c.alt;
+const machineText=p=>p.items.map(c=>c.alt).join('');
+const originalText=p=>p.items.map(c=>c.base).join('');
+const isDoubt=c=>c.decision?.kind==='存疑'||c.decision?.text==='□';
+const manualLabel=c=>c.decision?c.decision.kind+' · '+(c.decision.text||'删去'):'待人工确认';
+const machineSource=p=>p.source||'model';
+const sourceLabel=p=>({model:'机器校订',reference:'参校对读',draft:'仅有底稿',missing:'无识读稿',demo:'演示读法'})[machineSource(p)];
+function outcome(c,p=page()){
+  if(machineSource(p)==='missing')return '没有可用读法';
+  if(machineSource(p)==='draft')return '仅录入底稿，未生成校订稿';
+  if(!changed(c)){
+    if(c.steps?.length)return '复核后保留「'+compactLabel(c.base)+'」';
+    return '两稿一致「'+compactLabel(c.base)+'」';
+  }
+  if(!c.base)return '补入「'+compactLabel(c.alt)+'」';
+  if(!c.alt)return '删去「'+compactLabel(c.base)+'」';
+  return compactLabel(c.base)+' → '+compactLabel(c.alt);
+}
+function statsFor(p){
+  const delta=p.items.filter(changed);
+  const review=p.items.filter(c=>c.issue||c.decision);
+  return {delta,review,pending:review.filter(c=>!c.decision),doubt:review.filter(isDoubt),
+    kept:p.items.filter(c=>!changed(c)&&c.steps?.length),
+    add:delta.filter(c=>!c.base).length,del:delta.filter(c=>!c.alt).length};
+}
+function machineReason(c,p){
+  if(machineSource(p)==='missing')return '没有匹配的历史记录，图面上的空缺不能当作已识读文字。';
+  if(machineSource(p)==='draft')return '此页没有可对照的终稿。可根据图像自行录字。';
+  if(c.steps?.length&&c.verdict)return c.verdict;
+  if(changed(c)&&c.support==='卷内同形')return '本页其他相似字形与单字识读相互支持，机器改读为「'+c.alt+'」。该处没有追加复读记录。';
+  if(changed(c)&&c.support==='单字与 S1 一致')return '单字读法与 S1 首选字相符，机器改读为「'+c.alt+'」。';
+  if(machineSource(p)==='reference')return changed(c)?'底稿与导入的参校本在此处不同，请按原件取舍。':'底稿与导入的参校本在此处读法相同。';
+  if(!changed(c)&&p.stop&&!p.hasChecks)return '底稿和校订稿相同。本页未追加复读，原因是'+p.stop+'。';
+  if(!changed(c))return '底稿和校订稿在此处相同。没有单列的逐字复核记录。';
+  if(mode==='parallel')return '此处来自底稿与文献校勘输出的逐字对齐。原始记录未提供该处独立的校勘理由。';
+  if(c.glyphs?.length)return '机器终稿与底稿不同，外部字例可供对照。此处没有额外的两轮复读记录。';
+  return '此处由底稿与机器终稿对齐得到，未记录更细的逐字依据。';
+}
+function statusCard(p,c){
+  const s=statsFor(p),card=el('section','conclusion'),line=el('div','row');
+  const readout=el('strong','',outcome(c,p));
+  readout.id='machineOutcome';
+  line.append(el('span','',sourceLabel(p)),readout);
+  if(!['missing','draft'].includes(machineSource(p))){
+    line.append(btn('全页 '+s.delta.length+' 处改动 ›',()=>openTab(2),'jumpLink'));
+  }
+  const manual=el('div','humanLine');
+  manual.id='humanOutcome';
+  manual.textContent='人工记录　'+(c.decision?manualLabel(c)+(c.decision.note?'　'+c.decision.note:''):c.issue?'待确认，可在下方采纳、保留或自录。':'此处没有人工批注。');
+  card.append(line,manual);
+  panel.append(card);
+}
+function focusReview(i,destination){
+  if(!Number.isInteger(i)||!page().items[i])return;
+  focusAt(i,destination);
+}
+function openTab(n){
+  tab=n;
+  render();
+}
+function changeList(title,list,destination){
+  if(!list.length)return;
+  const p=page(),positions=new Map(p.items.map((c,i)=>[c,i]));
+  const box=el('div','reviewList');
+  panel.append(el('h3','sectionLabel',title+' · '+list.length));
+  for(const c of list){
+    const i=positions.get(c);
+    const b=btn('',()=>focusReview(i,destination),'reviewLine'+(i===selected?' picked':''));
+    const around=(start,end)=>p.items.slice(start,end).map(x=>x.base?compactLabel(x.base):'').join('');
+    const context=el('span','reviewContext');
+    context.append(around(Math.max(0,i-4),i),el('mark','',compactLabel(c.base)),around(i+1,i+5));
+    b.append(el('small','',String(i+1)),context,el('strong','',outcome(c,p)));
+    if(destination===3)b.append(el('small','decisionState',manualLabel(c)));
+    box.append(b);
+  }
+  panel.append(box);
+}
+// These are local prompts for manual inspection. They do not modify a recorded prediction.
+function textWarnings(p){
+  if(machineSource(p)==='missing')return [];
+  const messages=[],letters=[],locations=[];
+  p.items.forEach((c,i)=>{for(const ch of c.alt){letters.push(ch);locations.push(i)}});
+  const han=x=>x&&/\p{Script=Han}/u.test(x);
+  const at=(i,t)=>messages.push({index:locations[i],message:t});
+  const patterns=new Map();
+  for(let i=0;i<letters.length;i++){
+    const v=letters[i];
+    if(['□','�','〓'].includes(v)&&letters[i-1]!==v)at(i,'缺字标记 · 请核对原图');
+    if(!han(v))continue;
+    if(letters[i+1]===v&&letters[i+2]===v&&letters[i-1]!==v)at(i,'连续重字 · 请核实是否重出');
+    if(p.uncertainOrder)continue;
+    if(i>=2&&i+2<letters.length&&[i-2,i-1,i+1,i+2].every(j=>han(letters[j]))){
+      const key=letters.slice(i-2,i).join('')+'○'+letters.slice(i+1,i+3).join('');
+      if(!patterns.has(key))patterns.set(key,new Map());
+      const group=patterns.get(key);
+      if(!group.has(v))group.set(v,[]);
+      group.get(v).push(i);
+    }
+    if(i>0&&letters[i-1]==='□')continue;
+    for(let w=4;w<=12&&i+2*w<=letters.length;w++){
+      if(letters[i-1]===letters[i+w-1])continue;
+      const phrase=letters.slice(i,i+w);
+      if(new Set(phrase).size>=3&&phrase.every((ch,j)=>han(ch)&&ch===letters[i+j+w])){
+        at(i+w,'相邻重文 · 「'+phrase.join('')+'」连续出现，请核对');break;
+      }
+    }
+  }
+  for(const [key,group] of patterns){
+    if(group.size!==2)continue;
+    const [[a,one],[b,many]]=[...group].sort((x,y)=>x[1].length-y[1].length);
+    if(one.length===1&&many.length>=2)at(one[0],'同页用字差异 · 「'+key+'」中「'+a+'」一次，「'+b+'」'+many.length+' 次');
+  }
+  return messages;
+}
+function machinePanel(){
+  const p=page(),s=statsFor(p);
+  const head=el('div','row');
+  head.append(el('h2','',machineSource(p)==='model'?'整页校订对照':sourceLabel(p)),btn('校本全文 ›',()=>{versionView='machine';openTab(4)},'jumpLink'));
+  panel.append(head);
+  if(p.stop)panel.append(el('p','','本页复读记录 · '+p.stop+'。'));
+  if(machineSource(p)==='missing'||machineSource(p)==='draft'){
+    panel.append(el('p','',machineReason(cell(),p)));
+    if(machineSource(p)==='missing')return;
+  }else{
+    const counts=el('div','summaryStrip');
+    for(const [label,value] of [['改读',s.delta.length-s.add-s.del],['补入',s.add],['删去',s.del],['复核后保留',s.kept.length]]){
+      const block=el('div');block.append(el('strong','',String(value)),el('small','',label));counts.append(block);
+    }
+    panel.append(counts);
+    panel.append(el('p','','按差异位置计数，连续增删可合为一处。点选记录查看原字和依据。'+(s.delta.length?'':'本页两稿文字完全相同。')));
+    changeList('底稿与校订稿差异',s.delta,1);
+    changeList('复核后保留',s.kept,1);
+  }
+  const flags=textWarnings(p);
+  panel.append(el('h3','sectionLabel','全文复查提示 · '+flags.length));
+  panel.append(el('p','',p.uncertainOrder?'读序有歧义，仅提示缺字标记和连续重字。':'扫描缺字标记、重字、连续重文与同页相同上下文的异读。提示需查原件，不会自动改写。'));
+  for(const f of flags){
+    panel.append(btn('第 '+(f.index+1)+' 位　'+f.message+' ›',()=>focusReview(f.index,0),'warningItem'));
+  }
+}
+function expertPanel(){
+  const p=page(),s=statsFor(p),c=cell();
+  const header=el('div','row');
+  header.append(el('h2','',p.reviewed?'本页已终审':'本页终审'),btn('人工校本 ›',()=>{versionView='human';openTab(4)},'jumpLink'));
+  panel.append(header);
+  if(machineSource(p)==='missing'){panel.append(el('p','','此页只有图片，没有可供终审的识读稿。'));return}
+  const summary=el('p','', '待确认 '+s.pending.length+' 处　·　已处理 '+(s.review.length-s.pending.length)+' 处　·　存疑 '+s.doubt.length+' 处');
+  panel.append(summary);
+  context(c);
+  const line=el('div','note',sourceLabel(p)+'　'+outcome(c,p)+'　 /　人工　'+(c.decision?manualLabel(c):c.issue?'待确认':'未批注'));
+  panel.append(line);
+  const actions=el('div','row finish');
+  if(s.pending.length){
+    actions.append(btn('定位下一处待核',()=>nextReview(),'light'));
+  }else{
+    const finish=btn(p.reviewed?'重新开启终审':'确认本页终审',()=>{p.reviewed=!p.reviewed;render()},p.reviewed?'light':'green');
+    finish.id='finishReview';
+    actions.append(finish,el('small','',s.doubt.length?'保留 '+s.doubt.length+' 处存疑标记':'确认后可导出校本'));
+  }
+  actions.append(btn('查看字图与依据',()=>openTab(0),'jumpLink'));panel.append(actions);
+  changeList('待确认',s.pending,3);
+  changeList('存疑',s.doubt,3);
+  changeList('已处理',s.review.filter(z=>z.decision&&!isDoubt(z)),3);
+  if(!s.review.length)panel.append(el('p','','没有待确认的机器分歧。仍可在校本中选字复查。'));
+}
+let versionView='machine';
 function textTab(){
-  const text=el('div','reading');
-  page().items.forEach((c,i)=>{
-    text.append(btn((c.decision?.text??c.base)||'∅',()=>focusAt(i),(i===selected?'current ':'')+'textbtn '+(c.decision?'changed':c.issue?'pending':'')));
+  const p=page(),s=statsFor(p),text=el('div','reading');
+  const hasOutput=!['missing','draft'].includes(machineSource(p));
+  const chosen=hasOutput||versionView!=='machine'?versionView:'base';
+  const tabs=el('div','versions');
+  const variants=[['base','底稿'],['machine',p.source==='reference'?'参校本':'机器校订稿'],['human','人工校本']];
+  for(const [key,name] of variants){
+    if(key==='machine'&&!hasOutput)continue;
+    tabs.append(btn(name,()=>{versionView=key;render()},chosen===key?'active':''));
+  }
+  panel.append(tabs);
+  if(machineSource(p)==='missing'){panel.append(el('p','','没有匹配的识读稿。'));return}
+  const display=c=>chosen==='base'?c.base:chosen==='machine'?c.alt:c.decision?.text??c.base;
+  p.items.forEach((c,i)=>{
+    const cls=(i===selected?'current ':'')+'textbtn '+(chosen==='human'&&c.decision?'changed':c.issue?'pending':'');
+    const b=btn(display(c)||'∅',()=>focusAt(i),cls);b.title=outcome(c,p);
+    text.append(b);
   });
-  panel.append(el('h2','','人工校本'),el('p','','点击文字返回对应位置。朱色待核，青色已处理。'),text);
-  const out=el('textarea');out.rows=4;out.readOnly=true;out.value=edited(page());out.ariaLabel='复制校本';out.onclick=()=>out.select();
+  const hint=chosen==='human'?(p.reviewed?'本页已终审。':'未确认的字位暂按底稿显示。')+'存疑 '+s.doubt.length+' 处。':chosen==='machine'?'展示已记录的读法，人工选择另存。':'保留初读文字。';
+  panel.append(el('p','',hint+' 点击任意字返回核验，∅ 表示空位。'),text);
+  const out=el('textarea');out.rows=4;out.readOnly=true;out.value=p.items.map(display).join('');out.ariaLabel='复制校本';out.onclick=()=>out.select();
   panel.append(el('p','','点选下框可复制全文。'),out);
-  for(const c of page().items)if(c.decision?.note)panel.append(el('p','',c.base+'　'+c.decision.note));
+  if(chosen==='human')for(const c of p.items)if(c.decision?.note)panel.append(el('p','',c.base+'　'+c.decision.note));
+}
+function decisionBar(){
+  const host=$('reviewActions'),c=cell(),p=page();
+  host.replaceChildren();host.hidden=tab===2||tab===4||tab===5||p.source==='missing';
+  if(host.hidden)return;
+  const actions=el('div','choices');
+  const accept=btn(changed(c)?(c.alt?'采纳「'+compactLabel(c.alt)+'」':'采纳删除'):'确认原读',()=>decide(changed(c)?'采纳':'保留',c.alt),'green');
+  accept.id='adopt';
+  if(changed(c))actions.append(btn('保留底稿',()=>decide('保留',c.base),'light'));
+  actions.append(btn('存疑 □',()=>decide('存疑','□'),'light'));
+  const manual=el('div','manual'),input=el('input'),note=el('input');
+  manual.hidden=true;
+  const show=btn('自录 / 校记',()=>{manual.hidden=!manual.hidden;if(!manual.hidden)input.focus()},'light');
+  show.id='showManual';
+  actions.append(show,accept);
+  input.id='customReading';input.placeholder='自录读法';input.maxLength=80;input.ariaLabel='自录文字';
+  note.placeholder='校记（选填）';note.ariaLabel='校记';note.id='note';note.maxLength=500;note.value=c.decision?.note||'';
+  manual.append(input,note,btn('记入',()=>decide(input.value.trim()?'自录':c.decision?.kind||'保留',input.value.trim()||(c.decision?.text??c.base)),'light'));
+  host.append(actions,manual);
+}
+function nextReview(){
+  const list=page().items;
+  const order=[c=>c.issue&&!c.decision,c=>c.issue,()=>true];
+  for(const test of order){
+    for(let n=1;n<list.length;n++){
+      const i=(selected+n)%list.length;
+      if(test(list[i]))return focusReview(i,tab===3?3:tab===1?1:0);
+    }
+  }
+  if(tab===3)render();
+}
+const glyphSummary={
+  "AncientBook-01":[343,"已完成两轮复核",{"144":"单字与 S1 一致"}],
+  "AncientBook-02":[486,"已完成两轮复核",{"118":"卷内同形"}],
+  "AncientBook-03":[947,"已完成两轮复核",{"62":"卷内同形","150":"单字与 S1 一致","225":"卷内同形","494":"单字与 S1 一致","533":"单字与 S1 一致","622":"卷内同形","626":"单字与 S1 一致","649":"单字与 S1 一致"}],
+  "AncientBook-04":[389,"没有符合条件的疑字",{}],
+  "AncientBook-05":[876,"方向待核",{}],
+  "AncientBook-06":[1042,"已完成两轮复核",{"90":"单字与 S1 一致","215":"卷内同形","360":"卷内同形","394":"卷内同形","403":"卷内同形","494":"卷内同形","661":"单字与 S1 一致","887":"卷内同形","923":"单字与 S1 一致","967":"单字与 S1 一致","1016":"卷内同形","1024":"卷内同形","1032":"卷内同形"}],
+  "AncientBook-07":[355,"已完成两轮复核",{"213":"单字与 S1 一致","158":"单字与 S1 一致"}],
+  "AncientBook-08":[335,"已完成两轮复核",{"220":"单字与 S1 一致","100":"单字与 S1 一致","105":"卷内同形"}],
+  "AncientBook-09":[188,"已完成两轮复核",{"23":"卷内同形","148":"单字与 S1 一致"}],
+  "AncientBook-10":[1060,"已完成两轮复核",{"627":"卷内同形","639":"卷内同形","733":"卷内同形","734":"单字与 S1 一致"}],
+  "Calligraphy-01":[27,"没有符合条件的疑字",{}],
+  "Calligraphy-02":[17,"没有符合条件的疑字",{}],
+  "Calligraphy-03":[19,"没有符合条件的疑字",{}],
+  "Calligraphy-04":[18,"没有符合条件的疑字",{}],
+  "Calligraphy-05":[40,"没有符合条件的疑字",{}],
+  "Calligraphy-06":[12,"没有符合条件的疑字",{}],
+  "Calligraphy-07":[32,"没有符合条件的疑字",{}],
+  "Calligraphy-08":[15,"方向待核",{}],
+  "Calligraphy-09":[57,"没有符合条件的疑字",{}],
+  "Calligraphy-10":[83,"已完成两轮复核",{}],
+  "Inscription-01":[7,"没有符合条件的疑字",{}],
+  "Inscription-02":[8,"没有符合条件的疑字",{}],
+  "Inscription-03":[13,"没有符合条件的疑字",{}],
+  "Inscription-04":[60,"已完成两轮复核",{"44":"单字与 S1 一致"}],
+  "Inscription-05":[15,"方向待核",{}],
+  "Inscription-06":[7,"没有符合条件的疑字",{}],
+  "Inscription-07":[6,"没有符合条件的疑字",{}],
+  "Inscription-08":[12,"方向待核",{}],
+  "Inscription-09":[12,"方向待核",{}],
+  "Inscription-10":[91,"没有符合条件的疑字",{}],
+  "JianDu-01":[19,"方向待核",{}],
+  "JianDu-02":[33,"方向待核",{}],
+  "JianDu-03":[8,"方向待核",{}],
+  "JianDu-04":[6,"方向待核",{}],
+  "JianDu-05":[41,"首轮无须追加核验",{}],
+  "JianDu-06":[1,"方向待核",{}],
+  "JianDu-07":[16,"方向待核",{}],
+  "JianDu-08":[24,"方向待核",{}],
+  "JianDu-09":[8,"方向待核",{}],
+  "JianDu-10":[5,"没有符合条件的疑字",{}],
+  "Oracle-01":[10,"方向待核",{}],
+  "Oracle-02":[1,"方向待核",{}],
+  "Oracle-03":[6,"方向待核",{}],
+  "Oracle-04":[22,"方向待核",{}],
+  "Oracle-05":[2,"方向待核",{}],
+  "Oracle-06":[9,"方向待核",{}],
+  "Oracle-07":[2,"方向待核",{}],
+  "Oracle-08":[1,"方向待核",{}],
+  "Oracle-09":[5,"方向待核",{}],
+  "Oracle-10":[9,"方向待核",{}],
+  "Silk-01":[541,"方向待核",{}],
+  "Silk-02":[448,"方向待核",{}],
+  "Silk-03":[517,"方向待核",{}],
+  "Silk-04":[484,"方向待核",{}],
+  "Silk-05":[634,"方向待核",{}],
+  "Silk-06":[113,"方向待核",{}],
+  "Silk-07":[475,"方向待核",{}],
+  "Silk-08":[295,"方向待核",{}],
+  "Silk-09":[381,"方向待核",{}],
+  "Silk-10":[562,"方向待核",{}],
+  "BronzeInscription-01":[2,"方向待核",{}],
+  "BronzeInscription-02":[4,"方向待核",{}],
+  "BronzeInscription-03":[29,"方向待核",{}],
+  "BronzeInscription-04":[6,"方向待核",{}],
+  "BronzeInscription-05":[0,"方向待核",{}],
+  "BronzeInscription-06":[1,"方向待核",{}],
+  "BronzeInscription-07":[13,"方向待核",{}],
+  "BronzeInscription-08":[104,"方向待核",{}],
+  "BronzeInscription-09":[6,"方向待核",{}],
+  "BronzeInscription-10":[2,"方向待核",{}]
+};
+// In image view a crop has its own index. Only aligned offsets can navigate to text.
+let glyphRows=null,glyphIndex=-1,glyphError='',glyphVersion=0,glyphFile=null;
+const isFixed=p=>p?.fixedEvidence===true;
+function canBrowse(p){
+  return isFixed(p)&&p.frameCount>0||!!p.glyphRows?.length||p.items.some(c=>c.box&&c.glyphs?.length);
+}
+function describeGlyph(c,p){
+  if(c.glyphs?.length)return (isFixed(p)?'S1 字形库 · ':'字例候选 · ')+c.glyphs.join('　');
+  if(isFixed(p)&&!p.frameCount)return '本页未检测到字框，没有可供 S1 检索的单字裁片。可点「框选」手动标出原字，再用本机字体比形。';
+  if(isFixed(p))return 'S1 外部字形库已检索本页 '+p.frameCount+' 个字框，'+p.mapped+' 个已对齐。当前字位未对齐，可按图查看候选。';
+  if(p.glyphRows?.length)return '本页有字形检索结果，当前字位没有对应的候选。';
+  if(p.externalOff)return '这份识读记录关闭了外部字例。';
+  if(book().demo)return '自拟演示卷使用模拟读法，未运行 S1 检索。';
+  if(book()?.archive?.kind==='full')return '本页只回放历史转录，没有逐字检索明细。';
+  return '当前材料未附此字的检索明细，无法判断原流程是否查询过字形库。';
+}
+function glyphLink(c,p,host=panel){
+  if(!canBrowse(p))return;
+  const link=btn(c.glyphs?.length?'查看该字的比形依据 ›':'按原图字框查看候选 ›',()=>browseGlyphs(),'jumpLink');
+  link.id='glyphLink';host.append(link);
+}
+async function allGlyphs(){
+  if(!glyphFile)glyphFile=(async()=>{
+    const inline=$('embeddedGlyphs');
+    if(inline)return JSON.parse(inline.textContent);
+    const r=await fetch('./glyphs-d21d08f3dd.json',{credentials:'omit',redirect:'error'});
+    check(r.ok);
+    return r.json();
+  })().catch(e=>{glyphFile=null;throw e});
+  return glyphFile;
+}
+async function browseGlyphs(requestedFrame=0){
+  const p=page(),a=book().archive,ticket=++glyphVersion;
+  setBox(false);glyphRows=null;glyphIndex=-1;glyphError='';tab=5;render();
+  try{
+    let rows;
+    if(isFixed(p)){
+      const data=await allGlyphs();
+      rows=data[a.group+'-'+pad(a.number)];
+      check(Array.isArray(rows)&&rows.length===p.frameCount&&rows.length>0);
+      for(const [pos,box,ch,hits] of rows){
+        check(validBox(box)&&Array.isArray(hits)&&typeof ch==='string');
+        if(pos!=null){
+          const target=p.items[pos];
+          check(Number.isInteger(pos)&&target&&target.glyphs?.length&&(!target.originalBox||target.originalBox.every((v,k)=>v===box[k])));
+        }
+      }
+    }else{
+      rows=p.glyphRows||p.items.map((x,i)=>[i,x.box,'',x.glyphs?.map(v=>[v,null,''])]).filter(r=>r[1]&&r[3]?.length);
+    }
+    if(ticket!==glyphVersion||tab!==5||p!==page())return;
+    glyphRows=rows;glyphIndex=rows.findIndex(g=>g[0]===selected);
+    if(Number.isInteger(requestedFrame)&&requestedFrame>=1&&requestedFrame<=rows.length)glyphIndex=requestedFrame-1;
+  }catch{
+    if(ticket!==glyphVersion||tab!==5||p!==page())return;
+    glyphError='本页的字框明细暂时无法载入。已有的文字候选仍可在研读过程中查看。';
+  }
+  render();
+}
+function focusGlyph(i){
+  if(!glyphRows?.length)return;
+  glyphIndex=(i+glyphRows.length)%glyphRows.length;
+  if(zoom>1&&page().img){
+    const [x,y,r,b]=glyphRows[glyphIndex][1];
+    dx=(page().img.width-x-r)*scale/2;dy=(page().img.height-y-b)*scale/2;
+  }
+  render();
+}
+function markGlyphs(){
+  if(!glyphRows)return;
+  for(let i=0;i<glyphRows.length;i++){
+    const [pos,[x,y,r,b]]=glyphRows[i];
+    ctx.strokeStyle=pos==null?'#a660287d':'#225b5075';
+    ctx.lineWidth=.8/scale;ctx.strokeRect(x,y,r-x,b-y);
+  }
+  if(glyphIndex>=0){
+    const [x,y,r,b]=glyphRows[glyphIndex][1];
+    ctx.strokeStyle='#bc3218';ctx.lineWidth=2.5/scale;ctx.strokeRect(x,y,r-x,b-y);
+    ctx.fillStyle='#b9412c2a';ctx.fillRect(x,y,r-x,b-y);
+  }
+}
+function hitGlyph(x,y){
+  let best=-1,area=Infinity;
+  glyphRows?.forEach((row,i)=>{
+    const [l,t,r,b]=row[1],size=(r-l)*(b-t);
+    if(x>=l&&x<=r&&y>=t&&y<=b&&size<area){best=i;area=size}
+  });
+  if(best>=0)focusGlyph(best);
+}
+function glyphPanel(){
+  const a=book().archive,p=page();
+  const heading=el('div','row');
+  heading.append(el('h2','',isFixed(p)?'S1 字形检索':'按图比形'),btn('返回研读过程',()=>openTab(1),'jumpLink'));
+  panel.append(heading);
+  if(glyphError){panel.append(el('p','',glyphError),btn('重试',browseGlyphs,'light'));return}
+  if(!glyphRows){panel.append(el('p','','正在读取字形检索记录…'));return}
+  const n=glyphRows.length,m=glyphRows.filter(v=>v[0]!=null).length;
+  panel.append(el('p','glyphCounts',n+' 个字框有候选　·　'+m+' 个已对齐　·　'+(n-m)+' 个未对齐'));
+  if(glyphIndex<0){
+    panel.append(el('div','note','所选底稿字「'+compactLabel(cell().base)+'」尚未对应到可靠的原图位置。可点选图中任意字框单独比形。'),
+      btn('浏览第一个字框',()=>focusGlyph(0),'green firstGlyph'));
+  }else{
+    const [pos,box,single,hits]=glyphRows[glyphIndex];
+    const line=el('div','row glyphNav');
+    line.append(btn('‹ 上一框',()=>focusGlyph(glyphIndex-1),'light'),el('strong','','图框 '+(glyphIndex+1)+' / '+n),btn('下一框 ›',()=>focusGlyph(glyphIndex+1),'light'));
+    panel.append(line);
+    const tiles=el('div','evidenceTiles');
+    const original=el('div','glyphCard');
+    if(p.img)original.append(crop(box,0));
+    else original.append(el('div','glyphFont','∅'));
+    original.append(el('small','',p.img?'原字裁片':'未附原图'),el('b','',single?'单字读作 '+single:'原件位置'));
+    tiles.append(original);
+    hits.slice(0,3).forEach(([letter,similarity,source],j)=>{
+      const tile=el('div','glyphCard');
+      const sourceName=Object.hasOwn(types,source)?'训练集 · '+types[source]:source;
+      const font=el('div','glyphFont',letter);
+      if(localServer&&isFixed(p)){
+        const image=el('img');image.alt='字例 '+letter;
+        image.onerror=()=>image.replaceWith(font);
+        image.src='./glyph/'+a.group+'/'+a.number+'/'+glyphIndex+'/'+j+'.jpg';
+        tile.append(image);
+      }else tile.append(font);
+      tile.append(el('small','',sourceName||'外部候选'),el('b','',similarity==null?letter:letter+' '+Number(similarity).toFixed(3)));
+      tiles.append(tile);
+    });
+    panel.append(tiles);
+    if(pos==null){
+      panel.append(el('div','note unaligned','此框未与底稿对齐。字形候选仅供辨认，不会改写任何文字。'));
+    }else{
+      panel.append(btn('回到对应字位「'+compactLabel(p.items[pos].base)+'」 ›',()=>focusAt(pos,1),'jumpLink'));
+    }
+  }
+  panel.append(el('p','muted','绿框已对齐，褐框未对齐。图框编号不代表读序或文字位置。'+(isFixed(p)?'相似度为余弦值，不代表识读正确率。'+(localServer?'本机优先显示字例原图，缺图时按字体显示。':'候选字按设备字体显示，未公开外部字库原图。'):'')));
 }
 function render(){
   caseControls();
   $('modeNotice').hidden=!page().notice;$('modeNotice').textContent=page().notice||'';
-  const b=book(),p=page(),issues=changes();
+  const b=book(),p=page();
   $('alone').classList.toggle('active',mode==='alone');$('parallel').classList.toggle('active',mode==='parallel');
   $('title').textContent=b.title;
   $('overline').textContent=(b.archive?(b.archive.kind==='cases'?'固定 70 页':'全量验证集'):b.demo?'自拟演示卷':'本地材料')+'　/　'+(p.carrier||'自录')+'　/　'+(mode==='alone'?'无参校本':'文献对读');
@@ -322,10 +744,20 @@ function render(){
   $('order').classList.toggle('active',order);$('marks').classList.toggle('active',marks);
   $('caption').textContent=(p.order||(b.archive?'历史回放':'手动核读'))+'　·　'+p.items.filter(c=>c.base).length+' 字';
   $('tip').textContent=order&&p.mappedOrder?'数字为已对齐的底稿字位':selecting?'拖动框选当前字':p.img?'拖动平移 · 滚轮缩放':'仅文字';
-  $('status').textContent='已核 '+issues.filter(c=>c.decision).length+' / '+issues.length+' 处';
+  const s=statsFor(p);
+  $('status').textContent=tab===5?'比形只读 · 点击字框查看':p.reviewed?'本页已终审':p.source==='missing'?'无识读稿':s.review.length?'人工已核 '+(s.review.length-s.pending.length)+' / '+s.review.length+' 处':'暂无待核分歧';
   $('undo').disabled=!p.undo.length;
-  $('tabs').replaceChildren(...[mode==='alone'?'疑字核验':'异文校勘','研读过程','校本'].map((name,j)=>btn(name,()=>{tab=j;render()},j===tab?'active':'')));
-  panel.replaceChildren();[examine,trace,textTab][tab]();panel.scrollTop=0;
+  $('undo').hidden=tab===5;
+  $('next').textContent=tab===5?'下一框 →':tab===2?'专家终审 →':tab===3&&!s.pending.length?'人工校本 →':'下一处 →';
+  $('next').disabled=tab===5&&!glyphRows?.length;
+  $('glyphView').hidden=mode!=='alone'||!canBrowse(p);
+  $('glyphView').classList.toggle('active',tab===5);
+  $('glyphView').textContent=isFixed(p)?'S1 比形':'按图比形';
+  if(tab===5)$('tip').textContent='点选字框 · 滚轮缩放';
+  $('tabs').replaceChildren(...[mode==='alone'?'疑字核验':'异文校勘','研读过程','机器校订','专家终审','校本'].map((name,j)=>btn(name,()=>openTab(j),j===tab?'active':'')));
+  panel.replaceChildren();decisionBar();
+  [examine,trace,machinePanel,expertPanel,textTab,glyphPanel][tab]();
+  panel.scrollTop=0;
   draw();
 }
 function setBox(on){
@@ -334,7 +766,8 @@ function setBox(on){
 }
 function startPage(i=0){
   pageIndex=i;zoom=1;dx=dy=tab=0;order=false;drag=null;
-  selected=Math.max(0,page().items.findIndex(c=>c.issue&&!c.decision));
+  const items=page().items,first=items.findIndex(c=>c.issue&&!c.decision);
+  selected=first>=0?first:Math.max(0,items.findIndex(c=>c.glyphs?.length));
   setBox(false);render();
 }
 function magnify(k){
@@ -343,6 +776,7 @@ function magnify(k){
 $('alone').onclick=()=>switchView('alone');$('parallel').onclick=()=>switchView('parallel');
 window.onhashchange=activate;
 $('marks').onclick=()=>{marks=!marks;render()};
+$('glyphView').onclick=()=>tab===5?openTab(1):browseGlyphs();
 $('order').onclick=()=>{order=!order;render()};
 $('plus').onclick=()=>magnify(1.22);$('minus').onclick=()=>magnify(1/1.22);
 $('fit').onclick=()=>{zoom=1;dx=dy=0;draw()};
@@ -381,22 +815,20 @@ stage.onpointerup=e=>{
     }
   }else if(Math.hypot(x-a,y-b)<6){
     const u=(x-x0)/scale,v=(y-y0)/scale;
+    if(tab===5){hitGlyph(u,v);return}
     const i=page().items.findIndex(({box})=>box&&u>=box[0]&&v>=box[1]&&u<=box[2]&&v<=box[3]);
     if(i>=0)focusAt(i);
   }
 };
 $('pages').onchange=e=>startPage(Number(e.target.value));
 $('undo').onclick=()=>{
-  const [i,old]=page().undo.pop();Object.assign(page().items[i],old);focusAt(i);
+  const [i,old]=page().undo.pop();Object.assign(page().items[i],old);page().reviewed=false;focusAt(i,tab===5?0:tab);
 };
 $('next').onclick=()=>{
-  const list=page().items;
-  for(const test of [c=>c.issue&&!c.decision,c=>c.issue,()=>true]){
-    for(let n=1;n<list.length;n++){
-      const i=(selected+n)%list.length;
-      if(test(list[i]))return focusAt(i);
-    }
-  }
+  if(tab===5)return focusGlyph(glyphIndex+1);
+  if(tab===2)return openTab(3);
+  if(tab===3&&!statsFor(page()).pending.length){versionView='human';return openTab(4)}
+  nextReview();
 };
 function canReplace(m){return !dirty(documents[m])||confirm('替换当前材料会清除本页的修改，请确认已导出校本。')}
 $('sample').onclick=()=>{
@@ -412,7 +844,10 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
 function exportRecord(){
   const b=book();
   return {format:'guanwen-browser-v1',title:b.title,mode,demo:b.demo===true,
-    pages:b.pages.map(p=>({items:p.items,carrier:p.carrier,size:p.img?[p.img.width,p.img.height]:p.size,policy:p.policy,edited:edited(p)}))};
+    pages:b.pages.map(p=>({items:p.items,carrier:p.carrier,size:p.img?[p.img.width,p.img.height]:p.size,policy:p.policy,
+      source:machineSource(p),reviewed:!!p.reviewed,pending:statsFor(p).pending.length,
+      uncertainOrder:!!p.uncertainOrder,externalOff:!!p.externalOff,draft:originalText(p),
+      machine:['model','demo'].includes(machineSource(p))?machineText(p):undefined,edited:edited(p)}))};
 }
 $('save').onclick=()=>{
   const a=el('a');
@@ -433,20 +868,31 @@ function readBrowser(p){
     if(Array.isArray(v.steps))z.steps=v.steps.slice(0,2).filter(Array.isArray).map(t=>[String(t[0]),String(t[1])]);
     if(Array.isArray(v.glyphs))z.glyphs=v.glyphs.slice(0,4).map(String);
     z.verdict=String(v.verdict||'');
+    z.single=String(v.single||'');
+    z.support=String(v.support||'');
     return z;
   });
-  return {items,size:p.size,carrier:String(p.carrier||''),policy:String(p.policy||'')};
+  const source=['model','demo','reference','draft','missing'].includes(p.source)?p.source:'reference';
+  return {items,source,uncertainOrder:!!p.uncertainOrder,externalOff:!!p.externalOff,
+    reviewed:!!p.reviewed&&items.every(c=>!c.issue||c.decision),
+    size:p.size,carrier:String(p.carrier||''),policy:String(p.policy||'')};
 }
 function readVolume(a,p){
   const base=Array.from(p.text),alt=Array.from(p.iteration?.round2??p.plus??p.self??p.text);
   check(base.length>0&&base.length<=6000&&base.length===alt.length);
   const items=base.map((v,i)=>item(v,alt[i]));
   check(Number.isInteger(p.start)&&Number.isInteger(p.count)&&p.start>=0&&p.start+p.count<=a.cells.length);
+  const glyphRows=[];
   for(let k=p.start;k<p.start+p.count;k++){
     const c=a.cells[k];
-    if(!Number.isInteger(c.pos)||base[c.pos]!==c.base||!items[c.pos])continue;
+    const mapped=Number.isInteger(c.pos)&&base[c.pos]===c.base&&!!items[c.pos];
+    if(validBox(c.box)&&Array.isArray(c.s1)&&c.s1.length){
+      glyphRows.push([mapped?c.pos:null,c.box,String(c.read||''),c.s1.slice(0,3).map(g=>[String(g.char),Number(g.cos),String(g.source||'')])]);
+    }
+    if(!mapped)continue;
     const z=items[c.pos];
     if(validBox(c.box))z.box=c.box;
+    z.single=String(c.read||'');
     if(c.s1?.length)z.glyphs=c.s1.slice(0,3).map(g=>String(g.char)+' '+Number(g.cos).toFixed(2));
     const choice=a.record?.choices?.[k];
     if(choice?.letter)z.decision={text:String(choice.letter),note:String(choice.memo||choice.note||''),kind:'导入'};
@@ -458,7 +904,9 @@ function readVolume(a,p){
     z.steps=[1,2].filter(j=>v['observation'+j]).map(j=>[String(v['action'+j]),String(v['observation'+j].text||'□')]);
     z.verdict=String(v.verdict)+'。核验候选「'+v.candidate+'」，机器终稿「'+v.final+'」。';
   }
-  return {items,size:p.size,carrier:types[p.route]||'',policy:p.iteration?.transfer?' 已参考同载体前页的裁图统计。':''};
+  return {items,glyphRows,externalOff:a.external===false,uncertainOrder:!!p.layout?.ambiguous,
+    source:(p.iteration?.round2||p.plus||p.self)?'model':'draft',
+    size:p.size,carrier:types[p.route]||'',policy:p.iteration?.transfer?' 已参考同载体前页的裁图统计。':''};
 }
 function decode(a,draft,ref){
   if(a?.format==='guanwen-browser-v1'){
@@ -492,7 +940,7 @@ function decode(a,draft,ref){
     }
     if(annotated.length)items=annotated;
   }
-  return {view:a?'parallel':mode,title:a?'文献校勘记录':'未题名原件',pages:[{items}]};
+  return {view:a?'parallel':mode,title:a?'文献校勘记录':'未题名原件',pages:[{items,source:to.length?(a?'model':'reference'):'draft'}]};
 }
 async function loadMaterials(a,images,draft,ref){
   if(a?.format==='guanwen-collection-v1')return installPack(a);
@@ -598,8 +1046,8 @@ function archiveItems(r,view,kind){
     for(const [n,box,read,glyphs] of r.boxes){
       if(!Number.isInteger(n)||!list[n]||!validBox(box))continue;
       const z=list[n];
-      z.box=box;
-      if(Array.isArray(glyphs))z.glyphs=glyphs.slice(0,3).map(h=>String(h[0])+' '+Number(h[1]).toFixed(2));
+      z.box=box;z.originalBox=box;z.single=String(read||'');
+      if(Array.isArray(glyphs))z.glyphs=glyphs.slice(0,3).map(h=>String(h[0])+' '+Number(h[1]).toFixed(3));
       if(read&&read!=='□'&&read!==z.base)z.verdict='单字读作「'+read+'」。整页底稿为「'+z.base+'」，请对照原图。';
     }
     for(const [n,steps,guess,verdict] of r.checks){
@@ -659,7 +1107,7 @@ function preserve(){
   if(!b)return;
   if(!b.archive){shelf.normal[mode]=b;return}
   const p=b.pages[0];
-  if(p.undo.length)shelf.edits.set(b.archive.id,{...p,img:null});
+  if(p.undo.length||p.reviewed)shelf.edits.set(b.archive.id,{...p,img:null});
   else shelf.edits.delete(b.archive.id);
 }
 function navigate(kind,group,number,view=mode){
@@ -714,13 +1162,21 @@ async function loadCase(kind,group,number,view){
     const p=shelf.edits.get(id)||{items:archiveItems(r,view,kind),undo:[],carrier:types[group]};
     check(p.items.length>0);
     p.img=image;
+    p.source=r.present||fixed&&r.pred?'model':r.draft?'draft':'missing';
+    p.uncertainOrder=!!r.ambiguous;
+    p.fixedEvidence=fixed&&view==='alone'&&!!shelf.trusted;
+    if(p.fixedEvidence){
+      const [total,stop,support]=glyphSummary[group+'-'+pad(number)];
+      p.frameCount=total;p.mapped=r.boxes.length;p.stop=stop;p.hasChecks=r.checks.length>0;
+      for(const [i,reason] of Object.entries(support))p.items[i].support=reason;
+    }
     p.mappedOrder=fixed&&view==='alone'&&!r.ambiguous&&r.boxes.length>1;
     const route=carrierList.includes(r.route)?types[r.route]:'未取得';
-    p.notice=view==='parallel'?'文献校勘 · 语义库含评测 GT，展示机器建议。':fixed?'孤本识读 · 只用单页证据和外部单字字例。':'历史 V1 字形库组 · 未查语义库。';
+    p.notice=view==='parallel'?'文献校勘 · 语义库含评测 GT，展示机器建议。':fixed?(p.fixedEvidence&&!p.frameCount?'孤本识读 · 未检测到字框，无法按框检索。':p.fixedEvidence?'孤本识读 · S1 字形库已检索 '+p.frameCount+' 框，已对齐 '+p.mapped+' 框。':'孤本识读 · 回放导入记录。'):'历史 V1 字形库组 · 未查语义库。';
     if(!fixed&&!r.present)p.notice=r.draft?'缺少该组终稿，暂时展示专家底稿。':'缺少匹配的专家记录，仅展示图片。□ 为占位符。';
     if(fixed&&view==='alone'&&r.ambiguous)p.notice+=' 读序待核。';
     p.detail='历史专家路由为'+route+'。'+(fixed&&view==='alone'?
-      '候选读序为'+r.direction+(r.ambiguous?'，方向待核。':'。')+'定位 '+r.boxes.length+' 个字，追加复核 '+r.checks.length+' 处。':'此记录没有可直接对应底稿的字框，可手动定位。');
+      '候选读序为'+r.direction+(r.ambiguous?'，方向待核。':'。')+'已对齐 '+r.boxes.length+' 个字，追加复核 '+r.checks.length+' 处。':'此记录没有可直接对应底稿的字框，可手动定位。');
     p.policy=fixed&&view==='alone'?' 浏览器裁片用于看图，读法取自历史记录。':'';
     preserve();
     const prev=book();
@@ -731,6 +1187,16 @@ async function loadCase(kind,group,number,view){
     if(fixed&&view==='alone'&&r.checks.length){
       const at=p.items.findIndex(c=>c.steps?.length&&c.alt!==c.base&&!c.decision);
       if(at>=0)focusAt(at);
+    }
+    if(!shelf.opened){
+      shelf.opened=true;
+      const direct=new URLSearchParams(location.search).get('tab');
+      if(direct==='trace')openTab(1);
+      if(direct==='glyph'&&view==='alone'){
+        if(canBrowse(p))browseGlyphs(Number(new URLSearchParams(location.search).get('box')));
+        else openTab(1);
+      }
+      if(direct==='proof')openTab(2);
     }
   }catch(err){
     if(seq===shelf.sequence){
@@ -770,7 +1236,7 @@ function activate(){
 async function installPack(data){
   const next=parsePack(data);
   if(shelf.records&&shelf.edits.size&&!confirm('更换示例包将清除本次校记，请确认已保存。'))return;
-  leaveCase();shelf.records=next;shelf.edits.clear();
+  leaveCase();shelf.trusted=false;shelf.records=next;shelf.edits.clear();
   $('importer').close();$('load').reset();
   if(!location.hash.includes('/cases/'))source('cases');
   else activate();
@@ -794,13 +1260,13 @@ async function initCollection(){
   const pack=$('embeddedCases');
   try{
     if(pack){
-      shelf.records=parsePack(JSON.parse(pack.textContent));pack.remove();
+      shelf.trusted=!!$('embeddedGlyphs');shelf.records=parsePack(JSON.parse(pack.textContent));pack.remove();
     }else if(localServer){
       announce('正在打开本机示例库…');
       const [r,i]=await Promise.all([localFile('cases.json'),localFile('index.json')]);
-      shelf.counts=await i.json();shelf.records=parsePack(await r.json());
+      shelf.counts=await i.json();shelf.records=parsePack(await r.json());shelf.trusted=true;
     }else if(['http:','https:'].includes(location.protocol)){
-      shelf.records=hostedCases();
+      shelf.records=hostedCases();shelf.trusted=true;
     }
     announce('');
   }catch{announce('示例库读取失败，可重新导入本地示例包。')}

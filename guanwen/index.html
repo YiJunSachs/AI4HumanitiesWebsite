@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>观文 · 古文献研读台</title>
-<link rel="stylesheet" href="./style.css?v=77a4aad9bdea">
-<script defer src="./app.js?v=54ce568c343d"></script>
+<link rel="stylesheet" href="./style.css?v=b11d24c00ec0">
+<script defer src="./app.js?v=449356e98ce0"></script>
 </head>
 <body>
 <header><div class="bar">
@@ -26,7 +26,7 @@
 </section>
 <div class="desk" id="deskArea">
 <section class="viewer">
-<div class="toolbar"><div class="actions"><button id="order">读序</button><button id="marks">疑字</button><button id="select">框选</button></div>
+<div class="toolbar"><div class="actions"><button id="glyphView" hidden>S1 比形</button><button id="order">读序</button><button id="marks">疑字</button><button id="select">框选</button></div>
 <div class="actions"><button aria-label="缩小" id="minus">−</button><button id="fit" title="点击复位">100%</button><button aria-label="放大" id="plus">＋</button></div></div>
 <div id="stage"><canvas id="page" aria-label="原件图像"></canvas><div id="box"></div><div id="empty" hidden>这份校本没有附图。导入时可同时选择原图。</div></div>
 <div class="caption"><span id="caption"></span><span id="tip"></span></div>
@@ -34,6 +34,7 @@
 <section class="work">
 <div id="tabs" role="group" aria-label="工作步骤"></div>
 <div id="modeNotice" hidden></div><div id="panel"></div>
+<div id="reviewActions" hidden></div>
 <div class="footer"><span id="status" role="status"></span><button id="undo">↶ 撤销</button><button id="next">下一处 →</button></div>
 </section>
 </div>
@@ -49,11 +50,12 @@
 <p id="error" role="alert"></p><button class="red">打开研读台</button>
 </form></dialog>
 <dialog id="intro"><div class="row"><h2>怎样使用观文</h2><button data-close>关闭 ×</button></div>
-<p>打开网页即显示固定 70 页，七类载体各十页。每次只加载选中的样本。点载体和页码切换，朱点表示该页有孤本疑字复核。切换研读模式后保留同一页。校记按模式和页面分开，导出保存当前页。</p>
+<p>打开网页即显示固定 70 页，七类载体各十页。按页读取示例，首次按图比形时另取七十页的字框明细。点载体和页码切换，朱点表示该页有孤本疑字复核。切换研读模式后保留同一页。校记按模式和页面分开，导出保存当前页。</p>
 <p>孤本展示原件及单字字形证据。校勘记录来自含评测答案的语义库。两种读法都是历史机器输出，不是标准答案。字图由展示图裁出，可能与模型输入分辨率不同。</p>
 <p>演示卷《溪山讀書記》为自拟文字和程序排版，示范读法与复核记录均为构造示例。标出的异文留给你判断。</p>
-<h3>孤本识读</h3><p>选择疑字看原图、扩边和增强明暗。导入本机版结果可查看字形库候选和每轮读法。这里不会检索文献或向服务端上传材料。</p>
+<h3>孤本识读</h3><p>选择疑字看原图、扩边和增强明暗。固定样本点「S1 比形」可逐框查看前三个候选、来源和余弦相似度。绿框已对齐，褐框未对齐。两种框都有检索结果。图框的序号不能当作底稿位置。这里不会检索文献或向服务端上传材料。</p>
 <h3>文献校勘</h3><p>输入底稿和参校本，按字符对齐增删异同。点击采纳、存疑或自行录字，原底稿保持不变。对齐时忽略空白，保留标点和异体字。</p>
+<h3>校订与终审</h3><p>「研读过程」分列机器结果和人工记录。「机器校订」汇总整页差异与复读依据，并在浏览器里检查重文等问题。点「专家终审」可逐处采纳、保留、存疑或自录。处理完分歧后，可以确认本页终审。改动或撤销后需重新确认。</p>
 <h3>保存与复查</h3><p>可在校本中选字，点「框选」后在原图上拖出字框。浏览器版只在当前标签页保留修改，请离开前导出 JSON。导出含底稿和校记，不含图像。重新导入时请核对图文是否对应。</p>
 </dialog>
 </body></html>

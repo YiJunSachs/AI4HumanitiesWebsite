@@ -147,3 +147,74 @@ body:has(#library:not([hidden])) #library{margin-bottom:13px}
 .opening .heading,.opening .desk,.opening footer{display:none}
 .opening #shelfNotice{margin:12vh auto;max-width:620px;text-align:center;font-size:16px;padding:24px}
 #shelfNotice button{margin:0 6px}
+
+/* Trace and review */
+#tabs{gap:2px;justify-content:space-between;padding:0 16px;min-height:52px}
+#tabs button{font-size:14px;padding:0 6px}
+.toolbar{padding:0 12px;gap:3px}
+.toolbar button{padding:5px 8px}
+#glyphView{color:var(--green);border:1px solid #b7cdc1}
+#glyphView.active{color:white;background:var(--green)}
+#reviewActions{padding:11px 17px;border-top:1px solid var(--line);background:#fcfbf6}
+#reviewActions .choices{margin:0;gap:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr))}
+#reviewActions .choices button{padding:8px 3px;font-size:13px;line-height:1.4}
+#reviewActions .manual{margin:8px 0 0}
+#reviewActions .manual input{min-width:0}
+.footer{padding-block:5px}
+.conclusion{border:1px solid #d3e2d8;border-radius:9px;background:#f0f5ef;margin:0 0 17px;overflow:hidden;overflow-wrap:anywhere}
+.conclusion .row{padding:9px 13px 7px;font-size:13px;color:var(--green);flex-wrap:wrap;gap:5px 12px}
+.conclusion strong{font:600 20px/1.4 var(--serif);color:var(--ink);margin-right:auto}
+.humanLine{border-top:1px solid #dde7df;padding:8px 13px;font-size:13px;color:#53675f}
+.jumpLink{padding:4px 0;font-size:13px;font-weight:600;color:var(--green);white-space:normal;text-align:left}
+.trace h3{font-size:16px;overflow-wrap:anywhere}
+.trace p{margin:4px 0;line-height:1.65}
+.trace{padding-bottom:10px}
+.trace .jumpLink{background:#edf2ec;padding:5px 10px}
+.trace .jumpLink:hover{background:#d9e6dc}
+.summaryStrip,.evidenceTiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:14px 0}
+.summaryStrip>div,.glyphCard{padding:8px 2px;border:1px solid var(--line);border-radius:7px;text-align:center;background:#faf9f4;overflow-wrap:anywhere}
+.summaryStrip strong,.glyphCard b{display:block;font-size:22px;color:var(--green)}
+.sectionLabel{margin:18px 0 9px}
+.reviewList{max-height:244px;overflow-y:auto;scrollbar-width:thin}
+.reviewLine{border-radius:0;border-bottom:1px solid var(--line);display:flex;width:100%;align-items:center;flex-wrap:wrap;padding:8px 5px;gap:5px 10px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.reviewLine.picked{background:#f6f3ed}
+.reviewLine strong{color:var(--red);font-weight:500}
+.reviewContext{font:16px/1.45 var(--serif);margin-right:auto}
+.decisionState{color:var(--green)}
+.warningItem{display:block;text-align:left;white-space:normal;font-size:13px;background:#faf3ea;color:#85592a;margin:5px 0;width:100%}
+.finish{margin:15px 0;flex-wrap:wrap}
+.versions{display:flex;border-radius:7px;padding:4px;background:#f6f4ed}
+.versions button{flex:1;font-size:13px;padding:6px}
+.versions .active{background:#fffefa;color:var(--green);border-color:var(--line);font-weight:600}
+.glyphCounts{color:var(--green)}
+.glyphNav{border-block:1px solid var(--line);padding:10px 0}
+.glyphNav button{padding:5px 9px}
+.glyphCard canvas,.glyphCard img,.glyphFont{display:block;margin:0 auto 6px;width:100%;height:84px;object-fit:contain}
+.glyphFont{font:44px/84px var(--serif);overflow:hidden}
+.glyphCard b,.glyphCard small{font-size:12px;line-height:1.6}
+.glyphCard:first-child{background:#f5eee3;border-color:#ddd0bb}
+.unaligned{background:#f8efe3;color:#805525}
+.firstGlyph{margin:14px 0}
+@media(max-width:1030px){
+  #tabs{padding:0 10px}#tabs button{font-size:13px;padding-inline:3px}
+  .toolbar{padding-inline:7px}.toolbar button{font-size:13px;padding-inline:5px}
+  #reviewActions{padding-inline:10px}
+}
+@media(max-width:810px){
+  #library:not([hidden])~.desk>.work,.work{height:clamp(610px,86dvh,810px)}
+  .work .row{flex-wrap:wrap;gap:6px}
+  #fit{min-width:43px}
+  .toolbar button{padding:4px}
+  .evidenceTiles{gap:4px}
+  .glyphCard canvas,.glyphCard img,.glyphFont{height:68px}
+  .glyphFont{font-size:34px;line-height:68px}
+  .summaryStrip small{font-size:11px}
+  #tabs button{font-size:clamp(11px,3.5vw,14px);padding:1px}
+  .manual{font-size:12px}
+  #tabs{padding:0 9px}
+}
+@media(max-width:365px){
+  #reviewActions .choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .toolbar button{padding-inline:2px}
+  .glyphCard small,.glyphCard b{font-size:11px}
+}
