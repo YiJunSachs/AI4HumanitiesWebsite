@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>观文 · 古文献研读台</title>
-<link rel="stylesheet" href="./style.css?v=b11d24c00ec0">
-<script defer src="./app.js?v=449356e98ce0"></script>
+<link rel="stylesheet" href="./style.css?v=dcf0e3bb77b1">
+<script defer src="./app.js?v=ae5317307287"></script>
 </head>
 <body>
 <header><div class="bar">
@@ -35,11 +35,16 @@
 <div id="tabs" role="group" aria-label="工作步骤"></div>
 <div id="modeNotice" hidden></div><div id="panel"></div>
 <div id="reviewActions" hidden></div>
-<div class="footer"><span id="status" role="status"></span><button id="undo">↶ 撤销</button><button id="next">下一处 →</button></div>
+<div class="footer"><span id="status" role="status"></span><button id="undo">↶ 撤销</button><button id="gtPrev" hidden>‹ 上一错处</button><button id="next">下一处 →</button></div>
 </section>
 </div>
 <footer><span>观文　·　浏览器版</span><span>自有材料仅在本页处理，关闭前请导出。完整模型识读在本机版运行。</span></footer>
 </main>
+<dialog id="gtOriginal" aria-label="人工校本 GT 原文">
+<div class="row"><h2>人工校本 · GT 原文</h2><button data-close>关闭 ×</button></div>
+<textarea readonly aria-label="GT 原文"></textarea>
+<div class="row gtOriginalActions"><small>原始标注只读，保留异体字和符号。</small><button id="gtSelect" class="light">全选原文</button></div>
+</dialog>
 <dialog id="importer"><div class="row"><h2>导入材料</h2><button data-close>关闭 ×</button></div>
 <form id="load">
 <p>固定 70 页已内置在网页中。若想研读自己的材料，可选择本机观文导出的 JSON，同时附上对应原图。也可单独打开一张图，录入底稿后逐字研读。</p>
@@ -56,6 +61,8 @@
 <h3>孤本识读</h3><p>选择疑字看原图、扩边和增强明暗。固定样本点「S1 比形」可逐框查看前三个候选、来源和余弦相似度。绿框已对齐，褐框未对齐。两种框都有检索结果。图框的序号不能当作底稿位置。这里不会检索文献或向服务端上传材料。</p>
 <h3>文献校勘</h3><p>输入底稿和参校本，按字符对齐增删异同。点击采纳、存疑或自行录字，原底稿保持不变。对齐时忽略空白，保留标点和异体字。</p>
 <h3>校订与终审</h3><p>「研读过程」分列机器结果和人工记录。「机器校订」汇总整页差异与复读依据，并在浏览器里检查重文等问题。点「专家终审」可逐处采纳、保留、存疑或自录。处理完分歧后，可以确认本页终审。改动或撤销后需重新确认。</p>
+<h3>人工校本与错字</h3><p>固定 70 页的「人工校本」公开展示这批样本的 GT。首次进入对照页面时读取对应的标注和差异记录。上行为 GT，下行为机器校订稿或底稿。红色为错字，黄色为漏字，紫色为多字。可按类型筛选，点字查看原图位置。甲骨按字符出现次数核对。简繁按评测规则统一后比较，显示保留原文。人工操作保存在「我的校本」。GT 仅用于事后查错，不写回预测、终审记录和导出校本。</p>
 <h3>保存与复查</h3><p>可在校本中选字，点「框选」后在原图上拖出字框。浏览器版只在当前标签页保留修改，请离开前导出 JSON。导出含底稿和校记，不含图像。重新导入时请核对图文是否对应。</p>
+<p>扩展汉字取自 Plangothic 的显示子集。<a href="./OFL.txt" target="_blank" rel="noopener">字体许可</a></p>
 </dialog>
 </body></html>
